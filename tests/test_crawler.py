@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 from unittest.mock import Mock
 
 
@@ -22,11 +22,14 @@ from herald_scraper.crawler import (
     atomic_write_json,
 )
 from herald_scraper.models import (
+    Action,
+    Condition,
     Rule,
     Group,
     GitHubUser,
     HeraldRulesOutput,
     Metadata,
+    Reviewer,
     ScrapeStatus,
     UnresolvedUser,
 )
@@ -333,6 +336,149 @@ class TestExtractRules:
         assert len(rules) == 2
         assert all(isinstance(rule, Rule) for rule in rules)
         assert mock_client.fetch_rule.call_count == 2
+
+
+class TestExtractRulesWithFailures:
+    """Tests for which rules extract_rules_with_failures keeps vs. drops (bug 2104336)."""
+
+    @staticmethod
+    def _rule(rule_id: str, status: str, actions: List[Action]) -> Rule:
+        return Rule(
+            id=rule_id,
+            name=f"Rule {rule_id}",
+            author="existing@example.com",
+            status=status,
+            type="differential-revision",
+            actions=actions,
+        )
+
+    def test_do_nothing_rule_is_exported_end_to_end(self, rule_h446_html: str) -> None:
+        """A real "Do nothing." rule fixture is fetched, parsed, and exported intact."""
+        mock_client = Mock(spec=HeraldClient)
+        mock_client.fetch_rule.return_value = rule_h446_html
+
+        crawler = HeraldCrawler(client=mock_client)
+        rules, failed_ids = crawler.extract_rules_with_failures(["H446"])
+
+        assert failed_ids == set()
+        assert [rule.id for rule in rules] == ["H446"]
+        assert rules[0].status == "active"
+        assert [action.type for action in rules[0].actions] == ["do-nothing"]
+
+    def test_rule_with_no_reviewers_is_exported_with_actions_intact(self) -> None:
+        """A rule whose only action is do-nothing is exported, not dropped."""
+        mock_client = Mock(spec=HeraldClient)
+        crawler = HeraldCrawler(client=mock_client)
+        do_nothing_rule = self._rule("H452", "active", [Action(type="do-nothing")])
+        crawler.extract_rule = Mock(return_value=do_nothing_rule)  # type: ignore[method-assign]
+
+        rules, failed_ids = crawler.extract_rules_with_failures(["H452"])
+
+        assert failed_ids == set()
+        assert [rule.id for rule in rules] == ["H452"]
+        assert rules[0].actions == [Action(type="do-nothing")]
+
+    def test_disabled_rule_is_skipped_not_counted_as_failure(self) -> None:
+        """Disabled remains the one exclusion in extract_rules_with_failures."""
+        mock_client = Mock(spec=HeraldClient)
+        crawler = HeraldCrawler(client=mock_client)
+        disabled_rule = self._rule(
+            "H100",
+            "disabled",
+            [Action(type="add-reviewers", reviewers=[Reviewer(target="some-reviewers")])],
+        )
+        crawler.extract_rule = Mock(return_value=disabled_rule)  # type: ignore[method-assign]
+
+        rules, failed_ids = crawler.extract_rules_with_failures(["H100"])
+
+        assert rules == []
+        assert failed_ids == set()
+
+    def test_excluded_rules_are_counted_by_reason(self, caplog) -> None:
+        """A summary log line reports how many rules were excluded, and why."""
+        import logging
+
+        mock_client = Mock(spec=HeraldClient)
+        crawler = HeraldCrawler(client=mock_client)
+        rules_by_id = {
+            "H100": self._rule("H100", "disabled", []),
+            "H101": self._rule("H101", "disabled", []),
+            "H452": self._rule("H452", "active", [Action(type="do-nothing")]),
+        }
+        crawler.extract_rule = Mock(  # type: ignore[method-assign]
+            side_effect=lambda rule_id: rules_by_id[rule_id]
+        )
+
+        with caplog.at_level(logging.INFO):
+            rules, failed_ids = crawler.extract_rules_with_failures(["H100", "H101", "H452"])
+
+        assert [rule.id for rule in rules] == ["H452"]
+        assert failed_ids == set()
+        summary_lines = [
+            record.message for record in caplog.records if "Excluded" in record.message
+        ]
+        assert len(summary_lines) == 1
+        assert "2 disabled" in summary_lines[0]
+
+
+class TestWarnOnDanglingHeraldRuleReferences:
+    """Tests for the non-fatal warning when a herald-rule condition's target is absent."""
+
+    @staticmethod
+    def _rule(rule_id: str, conditions: Optional[List[Condition]] = None) -> Rule:
+        return Rule(
+            id=rule_id,
+            name=f"Rule {rule_id}",
+            author="existing@example.com",
+            status="active",
+            type="differential-revision",
+            conditions=conditions or [],
+        )
+
+    def test_warns_when_target_is_absent(self, caplog) -> None:
+        import logging
+
+        referencing = self._rule(
+            "H239",
+            conditions=[Condition(type="herald-rule", operator="matches", value=["H452"])],
+        )
+
+        with caplog.at_level(logging.WARNING):
+            HeraldCrawler._warn_on_dangling_herald_rule_references([referencing])
+
+        warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+        assert len(warnings) == 1
+        assert "H239" in warnings[0]
+        assert "H452" in warnings[0]
+
+    def test_no_warning_when_target_is_present(self, caplog) -> None:
+        import logging
+
+        referencing = self._rule(
+            "H239",
+            conditions=[Condition(type="herald-rule", operator="matches", value=["H452"])],
+        )
+        target = self._rule("H452")
+
+        with caplog.at_level(logging.WARNING):
+            HeraldCrawler._warn_on_dangling_herald_rule_references([referencing, target])
+
+        warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+        assert warnings == []
+
+    def test_no_warning_for_non_herald_rule_conditions(self, caplog) -> None:
+        import logging
+
+        rule = self._rule(
+            "H420",
+            conditions=[Condition(type="repository", operator="is-any-of", value=["H452"])],
+        )
+
+        with caplog.at_level(logging.WARNING):
+            HeraldCrawler._warn_on_dangling_herald_rule_references([rule])
+
+        warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+        assert warnings == []
 
 
 class TestExtractAllRules:

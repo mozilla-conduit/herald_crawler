@@ -520,6 +520,83 @@ class TestRuleDetailPageParser:
         assert reviewers[0].is_group is None
 
 
+class TestHeraldRuleCondition:
+    """Tests for the "Another Herald rule matches" condition (bug 2104336).
+
+    The condition's value is the target rule's id, not its free-text name:
+    ids are stable and are what the markup links to, while names are editable
+    and unique only by luck.
+    """
+
+    @pytest.mark.parametrize(
+        "rule_file,expected_target_id",
+        [
+            ("rule_H239.html", "H452"),
+            ("rule_H449.html", "H448"),
+            ("rule_H464.html", "H463"),
+            ("rule_H485.html", "H484"),
+        ],
+    )
+    def test_value_is_target_id_for_existing_fixtures(self, rule_file, expected_target_id):
+        """Value is the target's id for each fixture carrying a herald-rule condition."""
+        fixture_path = FIXTURES_DIR / "rules" / rule_file
+        html = fixture_path.read_text()
+        parser = RuleDetailPageParser(html)
+        conditions = parser._extract_conditions()
+
+        herald_rule_conditions = [c for c in conditions if c.type == "herald-rule"]
+        assert len(herald_rule_conditions) == 1
+        assert herald_rule_conditions[0].value == [expected_target_id]
+
+    @staticmethod
+    def _html_with_condition(condition_html: str) -> str:
+        return f"""
+        <html>
+        <body>
+        <p class="herald-list-description">When all of these conditions are met:</p>
+        <div class="herald-list-item">
+            Another Herald rule matches: {condition_html}
+        </div>
+        </body>
+        </html>
+        """
+
+    def test_prefers_href_over_link_text(self):
+        """The id in the anchor's href wins when both the href and text carry one."""
+        html = self._html_with_condition(
+            '<a href="/H999" class="phui-handle">H999 Some Rule Name</a>'
+        )
+        parser = RuleDetailPageParser(html)
+        conditions = parser._extract_conditions()
+
+        assert len(conditions) == 1
+        assert conditions[0].type == "herald-rule"
+        assert conditions[0].value == ["H999"]
+
+    def test_falls_back_to_link_text_when_href_is_missing(self):
+        """No href on the anchor: the leading id token in the link text is used."""
+        html = self._html_with_condition('<a class="phui-handle">H888 Some Rule Name</a>')
+        parser = RuleDetailPageParser(html)
+        conditions = parser._extract_conditions()
+
+        assert conditions[0].value == ["H888"]
+
+    def test_falls_back_to_name_and_warns_when_no_id_found(self, caplog):
+        """Neither href nor link text carries an id: degrade to the name, log a warning."""
+        import logging
+
+        html = self._html_with_condition(
+            '<a class="phui-handle">Some Rule Name With No Id</a>'
+        )
+        parser = RuleDetailPageParser(html)
+
+        with caplog.at_level(logging.WARNING):
+            conditions = parser._extract_conditions()
+
+        assert conditions[0].value == ["Rule Name With No Id"]
+        assert any("rule id" in record.message.lower() for record in caplog.records)
+
+
 class TestProjectPageParser:
     """Tests for ProjectPageParser."""
 

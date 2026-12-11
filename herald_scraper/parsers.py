@@ -22,6 +22,10 @@ logger = logging.getLogger(__name__)
 #   <span class="perfect-circle">•</span> alice</a>``.
 AVAILABILITY_INDICATOR_CLASS = "perfect-circle"
 
+# Matches a Herald rule id at the start of a string, e.g. the "H452" in
+# "/H452" (an href) or "H452 Blocked by ..." (link text).
+HERALD_RULE_ID_PATTERN = re.compile(r"H\d+")
+
 
 def handle_text(link: Tag) -> str:
     """Return the text of a handle link without its availability indicator.
@@ -484,8 +488,7 @@ class RuleDetailPageParser:
 
         # Another Herald rule matches
         if text.startswith("Another Herald rule matches:"):
-            # Extract rule reference from the link
-            rule_refs = self._extract_handle_names(item)
+            rule_refs = self._extract_herald_rule_targets(item)
             return Condition(type="herald-rule", operator="matches", value=rule_refs)
 
         # Generic fallback - log unknown condition types
@@ -523,6 +526,41 @@ class RuleDetailPageParser:
     def _extract_handle_names(self, element: Tag) -> List[str]:
         """Extract names from phui-handle links within an element."""
         return [info.name for info in self._extract_handle_info(element)]
+
+    def _extract_herald_rule_targets(self, element: Tag) -> List[str]:
+        """Extract target rule ids from an "Another Herald rule matches" condition.
+
+        The markup links to the target rule twice: once in the anchor's
+        ``href`` (``/H452``) and once as the leading token of the link text
+        (``H452 Blocked by ...``). The id, not the free-text name, is what
+        bug 2104334 needs to resolve the reference against ``rules[]``, so it
+        is preferred in that order. If neither yields an ``H\\d+`` id (e.g. the
+        link is rendered without a usable href on some Phabricator versions),
+        fall back to the name so the condition — and the rule — is still
+        exported, and log a warning since the value is then not a stable key.
+        """
+        targets: List[str] = []
+        for link in element.find_all("a", class_="phui-handle"):
+            href: str = link.get("href", "")  # type: ignore[assignment]
+            href_match = HERALD_RULE_ID_PATTERN.match(href.lstrip("/"))
+            if href_match:
+                targets.append(href_match.group(0))
+                continue
+
+            link_text = handle_text(link)
+            text_match = HERALD_RULE_ID_PATTERN.match(link_text)
+            if text_match:
+                targets.append(text_match.group(0))
+                continue
+
+            name = link_text.split(" ", 1)[1] if " " in link_text else link_text
+            logger.warning(
+                f"Could not find a rule id in herald-rule condition link "
+                f"(href={href!r}, text={link_text!r}); falling back to the "
+                f"name {name!r}"
+            )
+            targets.append(name)
+        return targets
 
     def _extract_handle_info(self, element: Tag) -> List[HandleInfo]:
         """Extract names and type info from phui-handle links within an element.

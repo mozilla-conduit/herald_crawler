@@ -303,6 +303,7 @@ class HeraldCrawler:
 
         rules = self._merge_rules(existing_rules, fetched_rules, all_rule_ids, failed_rule_ids)
         rules_complete = not failed_rule_ids
+        self._warn_on_dangling_herald_rule_references(rules)
 
         # Collect group membership if requested
         groups: Dict[str, Group] = dict(existing_groups)
@@ -411,6 +412,28 @@ class HeraldCrawler:
         )
 
     @staticmethod
+    def _warn_on_dangling_herald_rule_references(rules: List[Rule]) -> None:
+        """
+        Log a non-fatal warning for each "Another Herald rule matches" reference
+        whose target id is absent from the export.
+
+        Args:
+            rules: The fully merged list of rules about to be returned
+        """
+        rule_ids = {rule.id for rule in rules}
+        for rule in rules:
+            for condition in rule.conditions:
+                if condition.type != "herald-rule":
+                    continue
+                for target_id in condition.value or []:
+                    if target_id not in rule_ids:
+                        logger.warning(
+                            f"Rule {rule.id} has a 'herald-rule' condition referencing "
+                            f"{target_id}, which is absent from the export "
+                            f"(disabled or deleted)"
+                        )
+
+    @staticmethod
     def _merge_rules(
         existing_rules: List[Rule],
         fetched_rules: List[Rule],
@@ -423,7 +446,7 @@ class HeraldCrawler:
         A rule that was re-fetched replaces its existing copy, keeping its
         original position. A rule the listing no longer offers, or one whose
         fetch failed, keeps its existing copy. A rule that was fetched but no
-        longer qualifies (disabled, or no reviewers) is dropped.
+        longer qualifies (disabled) is dropped.
 
         Args:
             existing_rules: Rules loaded from a previous run
@@ -588,8 +611,7 @@ class HeraldCrawler:
         """
         Extract multiple rules by their IDs, reporting which ones errored out.
 
-        Rules deliberately left out (disabled, or adding no reviewers) are not
-        failures: they are absent from both return values.
+        Disabled rules are deliberately left out.
 
         Args:
             rule_ids: List of rule IDs to extract
@@ -599,6 +621,7 @@ class HeraldCrawler:
         """
         rules: List[Rule] = []
         failed_ids: Set[str] = set()
+        excluded_counts: Dict[str, int] = {}
         total = len(rule_ids)
 
         for i, rule_id in enumerate(rule_ids):
@@ -611,14 +634,10 @@ class HeraldCrawler:
                     # Skip disabled rules
                     if rule.status.lower() == "disabled":
                         logger.debug(f"Skipping rule {rule_id}: disabled")
+                        excluded_counts["disabled"] = excluded_counts.get("disabled", 0) + 1
                         continue
 
-                    # Only include rules that add at least one reviewer
-                    has_reviewers = any(action.reviewers for action in rule.actions)
-                    if has_reviewers:
-                        rules.append(rule)
-                    else:
-                        logger.debug(f"Skipping rule {rule_id}: no reviewers")
+                    rules.append(rule)
                 else:
                     logger.warning(f"Failed to parse rule {rule_id}")
                     failed_ids.add(rule_id)
@@ -631,5 +650,13 @@ class HeraldCrawler:
             except Exception as e:
                 logger.exception(f"Unexpected error extracting rule {rule_id}: {e}")
                 raise
+
+        if excluded_counts:
+            summary = ", ".join(
+                f"{count} {reason}" for reason, count in sorted(excluded_counts.items())
+            )
+            logger.info(
+                f"Excluded {sum(excluded_counts.values())} rule(s) from export: {summary}"
+            )
 
         return rules, failed_ids
