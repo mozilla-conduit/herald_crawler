@@ -163,6 +163,13 @@ $ uv run mypy herald_scraper
 The output JSON structure includes:
 
 - **rules**: List of Herald rules with conditions and actions
+  - **condition_mode**: `"all"` (the default) or `"any"`, reflecting Herald's own
+    "When all/any of these conditions are met" header. `"all"` means the
+    conditions are AND-ed together; `"any"` means they are OR-ed, so a
+    revision matches the rule if it satisfies just one of them. The default
+    exists purely so a pre-existing output file without this field still
+    loads under `--input` resume; every rule is re-fetched on each run, so a
+    defaulted value is always overwritten with the real mode in the same run.
 - **groups**: Dictionary of reviewer groups with their members
 - **metadata**: Information about the extraction (timestamp, counts, instance)
 
@@ -178,6 +185,7 @@ The output JSON structure includes:
       "author": "username",
       "status": "active",
       "type": "differential-revision",
+      "condition_mode": "all",
       "conditions": [
         {
           "type": "repository",
@@ -254,6 +262,10 @@ The output JSON structure includes:
 - GitHub info for rule authors, reviewers, and group members is looked up via `github_users` (avoids duplication)
 - `groups.members` is a simple list of usernames; GitHub info is in `github_users`
 - `scrape_status` in metadata enables resumable scraping
+- `condition_mode` on each rule records whether Herald ANDs (`"all"`, the default) or
+  ORs (`"any"`) its conditions. An absent or unrecognised conditions header is treated
+  as a parse failure (the rule is reported as failed, not exported), so a rule should
+  never be seen with an empty `conditions` list
 
 ## Scripts
 

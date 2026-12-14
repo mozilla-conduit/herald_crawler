@@ -1,7 +1,7 @@
 """Data models for Herald rules extraction using Pydantic."""
 
 from datetime import datetime
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Literal, Optional, Any
 from pydantic import BaseModel, Field
 
 
@@ -50,6 +50,15 @@ class Rule(BaseModel):
     author: str
     status: str
     type: str
+    condition_mode: Literal["all", "any"] = Field(
+        default="all",
+        description=(
+            "Whether Herald requires all conditions to match ('all', AND semantics) or "
+            "any single one ('any', OR semantics). Defaults to 'all' so that an existing "
+            "export without this field (pre-Phase-10) still loads under --input resume; "
+            "Phase 4.5 re-fetches every rule, so a defaulted value never survives a refresh."
+        ),
+    )
     conditions: List[Condition] = Field(default_factory=list)
     actions: List[Action] = Field(default_factory=list)
 

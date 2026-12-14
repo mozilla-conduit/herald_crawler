@@ -2,8 +2,9 @@
 
 import logging
 import re
-from typing import List, Dict, Optional, Any, NamedTuple
+from typing import List, Dict, Literal, Optional, Any, NamedTuple
 from bs4 import BeautifulSoup, Tag
+from herald_scraper.exceptions import RuleParseError
 from herald_scraper.models import Rule, Condition, Action, Reviewer
 
 
@@ -12,6 +13,13 @@ class HandleInfo(NamedTuple):
 
     name: str
     is_group: Optional[bool]  # True for /tag/, False for /p/, None if unknown
+
+
+class ConditionsExtraction(NamedTuple):
+    """Result of parsing the conditions section: its ALL/ANY mode and items."""
+
+    mode: Literal["all", "any"]
+    conditions: List[Condition]
 
 
 logger = logging.getLogger(__name__)
@@ -25,6 +33,13 @@ AVAILABILITY_INDICATOR_CLASS = "perfect-circle"
 # Matches a Herald rule id at the start of a string, e.g. the "H452" in
 # "/H452" (an href) or "H452 Blocked by ..." (link text).
 HERALD_RULE_ID_PATTERN = re.compile(r"H\d+")
+
+# Herald renders one of two sentences above the conditions list, identical
+# in every other respect: "When all of these conditions are met:" (AND
+# semantics) or "When any of these conditions are met:" (OR semantics). A
+# tolerant search (rather than two literal strings) absorbs trailing
+# punctuation/whitespace variation; the captured group is the mode itself.
+CONDITIONS_HEADER_PATTERN = re.compile(r"When (all|any) of these conditions are met")
 
 
 def handle_text(link: Tag) -> str:
@@ -150,6 +165,14 @@ class RuleDetailPageParser:
 
         Returns:
             Rule object with all extracted information, or None if parsing fails
+
+        Raises:
+            RuleParseError: if the conditions section cannot be understood (no
+                recognised ALL/ANY header, or a recognised header followed by
+                zero condition items). This propagates rather than being
+                swallowed here so callers (see ``HeraldCrawler.extract_rules_with_failures``)
+                can route it through the existing failed-id reporting instead
+                of silently exporting the rule with ``conditions: []``.
         """
         try:
             rule_id = self._extract_rule_id()
@@ -157,7 +180,7 @@ class RuleDetailPageParser:
             author = self._extract_author()
             status = self._extract_status()
             rule_type = self._extract_rule_type()
-            conditions = self._extract_conditions()
+            conditions_result = self._extract_conditions(rule_id)
             actions = self._extract_actions()
 
             return Rule(
@@ -166,9 +189,16 @@ class RuleDetailPageParser:
                 author=author,
                 status=status,
                 type=rule_type,
-                conditions=conditions,
+                condition_mode=conditions_result.mode,
+                conditions=conditions_result.conditions,
                 actions=actions,
             )
+        except RuleParseError:
+            # Let this propagate: it is a distinct, actionable failure mode
+            # (see _extract_conditions) that callers must be able to tell
+            # apart from the generic "something about this page was
+            # unexpected" case handled below.
+            raise
         except Exception as e:
             logger.error(f"Error parsing rule: {e}")
             return None
@@ -303,20 +333,71 @@ class RuleDetailPageParser:
 
         return "unknown"
 
-    def _extract_conditions(self) -> List[Condition]:
-        """Extract all conditions from the rule."""
-        conditions: List[Condition] = []
+    def _extract_conditions(self, rule_id: Optional[str] = None) -> ConditionsExtraction:
+        """Extract all conditions from the rule, along with their ALL/ANY mode.
 
-        # Find the conditions header
-        conditions_header = None
+        Herald renders one of two header sentences above the conditions list:
+        "When all of these conditions are met:" (AND semantics) or "When any
+        of these conditions are met:" (OR semantics). The markup that follows
+        is byte-identical between the two forms — a run of
+        ``div.herald-list-item`` siblings — so only the header differs and the
+        per-item parsing below is unchanged by which one matched.
+
+        Args:
+            rule_id: Rule id to attribute in log messages and in any
+                ``RuleParseError`` raised. Callers that already know it
+                (``parse_rule``) should pass it; when omitted, best-effort
+                extraction is attempted from the page itself, falling back to
+                a placeholder (this keeps direct unit tests against synthetic
+                markup, which has no rule id to extract, working unchanged).
+
+        Returns:
+            A ``ConditionsExtraction`` with the resolved mode (``"all"`` or
+            ``"any"``) and the parsed, non-empty list of conditions.
+
+        Raises:
+            RuleParseError: if no recognised conditions header is found, or
+                if a recognised header is followed by zero condition items.
+                After this fix there is no known legitimate rule shape that
+                yields an empty conditions list, so either case means the
+                page was not understood and must not be exported looking
+                like an unconditional (AND-of-nothing) match.
+        """
+        if rule_id is None:
+            try:
+                rule_id = self._extract_rule_id()
+            except Exception:
+                rule_id = "<unknown>"
+
+        # Find the conditions header, tolerant of which of the two sentences
+        # is present; remember the others seen for the failure diagnostic.
+        conditions_header: Optional[Tag] = None
+        condition_mode: Optional[str] = None
+        headers_seen: List[str] = []
         for p in self.soup.find_all("p", class_="herald-list-description"):
             text = p.get_text(strip=True)
-            if "When all of these conditions are met" in text:
+            match = CONDITIONS_HEADER_PATTERN.search(text)
+            if match:
                 conditions_header = p
+                condition_mode = match.group(1)
                 break
+            headers_seen.append(text)
 
-        if not conditions_header:
-            return conditions
+        if conditions_header is None or condition_mode is None:
+            logger.warning(
+                "Rule %s: no recognised conditions header (expected 'When all/any "
+                "of these conditions are met'); herald-list-description text(s) "
+                "found: %r",
+                rule_id,
+                headers_seen,
+            )
+            raise RuleParseError(
+                rule_id,
+                f"no recognised conditions header; herald-list-description text(s) found: {headers_seen!r}",
+            )
+
+        header_text = conditions_header.get_text(strip=True)
+        conditions: List[Condition] = []
 
         # Iterate through siblings until we hit the actions header
         for sibling in conditions_header.find_next_siblings():
@@ -330,7 +411,21 @@ class RuleDetailPageParser:
                 if condition:
                     conditions.append(condition)
 
-        return conditions
+        if not conditions:
+            logger.warning(
+                "Rule %s: conditions header recognised (%r, mode=%s) but zero "
+                "condition items were found",
+                rule_id,
+                header_text,
+                condition_mode,
+            )
+            raise RuleParseError(
+                rule_id,
+                f"conditions header recognised (mode={condition_mode}) but zero condition items found",
+            )
+
+        mode: Literal["all", "any"] = "any" if condition_mode == "any" else "all"
+        return ConditionsExtraction(mode=mode, conditions=conditions)
 
     def _parse_condition_item(self, item: Tag) -> Optional[Condition]:
         """Parse a single condition item div."""

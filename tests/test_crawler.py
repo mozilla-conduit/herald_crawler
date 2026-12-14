@@ -420,6 +420,31 @@ class TestExtractRulesWithFailures:
         assert len(summary_lines) == 1
         assert "2 disabled" in summary_lines[0]
 
+    def test_rule_parse_error_is_reported_as_a_failed_id(self, caplog) -> None:
+        """A `RuleParseError` is routed through the existing `failed_ids` path.
+
+        Bug 2083573 Phase 10 raises `RuleParseError` for an unrecognised
+        conditions header or zero condition items; it must be reported the
+        same way as a network error (not exported, not silently dropped),
+        reusing the existing mechanism rather than inventing a parallel one.
+        """
+        import logging
+
+        from herald_scraper.exceptions import RuleParseError
+
+        mock_client = Mock(spec=HeraldClient)
+        crawler = HeraldCrawler(client=mock_client)
+        crawler.extract_rule = Mock(  # type: ignore[method-assign]
+            side_effect=RuleParseError("H999", "no recognised conditions header")
+        )
+
+        with caplog.at_level(logging.ERROR):
+            rules, failed_ids = crawler.extract_rules_with_failures(["H999"])
+
+        assert rules == []
+        assert failed_ids == {"H999"}
+        assert any("H999" in record.message for record in caplog.records)
+
 
 class TestWarnOnDanglingHeraldRuleReferences:
     """Tests for the non-fatal warning when a herald-rule condition's target is absent."""
@@ -621,6 +646,41 @@ class TestLoadExistingOutput:
         assert user1 is not None
         assert user1.username == "user1-gh"
         assert user1.user_id == 12345
+
+    def test_load_output_without_condition_mode_defaults_to_all(self, tmp_path: Path) -> None:
+        """A pre-Phase-10 export has no `condition_mode` key on its rules.
+
+        Phase 4.5 resume (`--input`) must still load it: `Rule.condition_mode`
+        defaults to "all" when the field is absent, rather than failing
+        validation. Any real ANY-mode rule gets overwritten with its correct
+        mode on the same run, since every rule is re-fetched regardless.
+        """
+        pre_phase_10_data = {
+            "rules": [
+                {
+                    "id": "H420",
+                    "name": "Test Rule",
+                    "author": "test@example.com",
+                    "status": "active",
+                    "type": "differential-revision",
+                    "conditions": [],
+                    "actions": [],
+                }
+            ],
+            "groups": {},
+            "github_users": {},
+            "unresolved_users": [],
+        }
+
+        file_path = tmp_path / "pre_phase_10_output.json"
+        with open(file_path, "w") as f:
+            json.dump(pre_phase_10_data, f)
+
+        result = load_existing_output(file_path)
+
+        assert result is not None
+        assert len(result.rules) == 1
+        assert result.rules[0].condition_mode == "all"
 
     def test_load_invalid_json(self, tmp_path: Path) -> None:
         """Test loading an invalid JSON file."""

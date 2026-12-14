@@ -3,6 +3,7 @@
 import pytest
 from pathlib import Path
 
+from herald_scraper.exceptions import RuleParseError
 from herald_scraper.parsers import (
     ListingPageParser,
     RuleDetailPageParser,
@@ -290,11 +291,16 @@ class TestRuleDetailPageParser:
         parser._extract_rule_type()
         author = parser._extract_author()
         is_global = parser.is_global_rule()
-        conditions = parser._extract_conditions()
+        condition_mode, conditions = parser._extract_conditions()
         actions = parser._extract_actions()
 
         # Check basic metadata
         assert rule_id == expected["id"], "Rule ID mismatch"
+        # All six fixtures here use the "When all of these conditions are
+        # met" header (none is among the 8 known ANY-header fixtures), so
+        # this doubles as the ALL-mode regression guard for Phase 10: the
+        # header-matching change must not disturb per-item parsing.
+        assert condition_mode == "all", "Expected ALL-mode conditions for this fixture"
         assert rule_name == expected["name"], "Rule name mismatch"
         # Check author matches expected anonymized value
         assert (
@@ -542,7 +548,7 @@ class TestHeraldRuleCondition:
         fixture_path = FIXTURES_DIR / "rules" / rule_file
         html = fixture_path.read_text()
         parser = RuleDetailPageParser(html)
-        conditions = parser._extract_conditions()
+        _, conditions = parser._extract_conditions()
 
         herald_rule_conditions = [c for c in conditions if c.type == "herald-rule"]
         assert len(herald_rule_conditions) == 1
@@ -567,8 +573,9 @@ class TestHeraldRuleCondition:
             '<a href="/H999" class="phui-handle">H999 Some Rule Name</a>'
         )
         parser = RuleDetailPageParser(html)
-        conditions = parser._extract_conditions()
+        mode, conditions = parser._extract_conditions()
 
+        assert mode == "all"
         assert len(conditions) == 1
         assert conditions[0].type == "herald-rule"
         assert conditions[0].value == ["H999"]
@@ -577,7 +584,7 @@ class TestHeraldRuleCondition:
         """No href on the anchor: the leading id token in the link text is used."""
         html = self._html_with_condition('<a class="phui-handle">H888 Some Rule Name</a>')
         parser = RuleDetailPageParser(html)
-        conditions = parser._extract_conditions()
+        _, conditions = parser._extract_conditions()
 
         assert conditions[0].value == ["H888"]
 
@@ -591,10 +598,121 @@ class TestHeraldRuleCondition:
         parser = RuleDetailPageParser(html)
 
         with caplog.at_level(logging.WARNING):
-            conditions = parser._extract_conditions()
+            _, conditions = parser._extract_conditions()
 
         assert conditions[0].value == ["Rule Name With No Id"]
         assert any("rule id" in record.message.lower() for record in caplog.records)
+
+
+class TestConditionMode:
+    """Tests for `condition_mode` (ALL/ANY), bug 2083573 Phase 10.
+
+    Herald renders "When all of these conditions are met:" (AND semantics)
+    for most rules but "When any of these conditions are met:" (OR
+    semantics) for some. The two forms share identical `div.herald-list-item`
+    markup; only the header sentence differs. Before this fix, only the ALL
+    header was recognised, so ANY-header rules silently parsed to an empty
+    `conditions` list -- which reads as "matches everything", the opposite of
+    what an empty-but-OR-ed list would mean.
+    """
+
+    # All 69 fixtures under tests/fixtures/rules/ were grepped for the two
+    # header sentences: exactly these 8 use "When any of these conditions are
+    # met" and the remaining 61 use "When all of these conditions are met".
+    ANY_HEADER_FIXTURES = [
+        "rule_H29.html",
+        "rule_H130.html",
+        "rule_H417.html",
+        "rule_H446.html",
+        "rule_H448.html",
+        "rule_H452.html",
+        "rule_H463.html",
+        "rule_H484.html",
+    ]
+
+    @pytest.mark.parametrize("rule_file", ANY_HEADER_FIXTURES)
+    def test_any_header_fixture_yields_any_mode_and_real_conditions(self, rule_file):
+        """Each ANY-header fixture parses to mode 'any' with non-empty conditions.
+
+        Before this fix, `_extract_conditions()` returned `[]` for every one
+        of these (they only matched the literal ALL-header string), which is
+        exactly the "exports as matches-everything" defect this phase fixes.
+        """
+        fixture_path = FIXTURES_DIR / "rules" / rule_file
+        html = fixture_path.read_text()
+        parser = RuleDetailPageParser(html)
+
+        mode, conditions = parser._extract_conditions()
+
+        assert mode == "any"
+        assert len(conditions) > 0
+
+    def test_unrecognised_header_is_a_parse_failure(self, caplog):
+        """A header that matches neither 'all' nor 'any' fails to parse.
+
+        Synthetic markup: a conditions header whose wording Herald does not
+        actually use. There is no legitimate rule shape left that yields zero
+        conditions, so this must raise rather than silently export
+        `conditions: []`.
+        """
+        import logging
+
+        html = """
+        <html>
+        <body>
+        <p class="herald-list-description">When some of these conditions are met:</p>
+        <div class="herald-list-item">
+            Repository is any of <a class="phui-handle">rMC mozilla-central</a>
+        </div>
+        </body>
+        </html>
+        """
+        parser = RuleDetailPageParser(html)
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(RuleParseError) as exc_info:
+                parser._extract_conditions("H999")
+
+        assert "H999" in str(exc_info.value)
+        assert any(
+            "no recognised conditions header" in record.message.lower()
+            for record in caplog.records
+        )
+        assert any("H999" in record.message for record in caplog.records)
+
+    def test_recognised_header_with_zero_items_is_a_parse_failure(self, caplog):
+        """A recognised header followed by zero condition items also fails.
+
+        Synthetic markup: the real ALL header, but no `herald-list-item`
+        siblings follow it before the actions header. This must be
+        distinguishable in the log from an unrecognised header entirely.
+        """
+        import logging
+
+        html = """
+        <html>
+        <body>
+        <p class="herald-list-description">When all of these conditions are met:</p>
+        <p class="herald-list-description">Take these actions the first time this rule matches:</p>
+        <div class="herald-list-item">
+            Add blocking reviewers: <a class="phui-handle">some-reviewers</a>
+        </div>
+        </body>
+        </html>
+        """
+        parser = RuleDetailPageParser(html)
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(RuleParseError) as exc_info:
+                parser._extract_conditions("H998")
+
+        assert "H998" in str(exc_info.value)
+        assert any(
+            "zero condition items" in record.message.lower() for record in caplog.records
+        )
+        # The two failure modes must be distinguishable in the log: this one
+        # recognised the header (mode=all), unlike the unrecognised-header case.
+        assert any("mode=all" in record.message.lower() for record in caplog.records)
 
 
 class TestProjectPageParser:

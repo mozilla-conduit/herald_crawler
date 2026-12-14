@@ -177,6 +177,24 @@ class TestRule:
         assert rule.type == "differential-revision"
         assert rule.conditions == []
         assert rule.actions == []
+        assert rule.condition_mode == "all"
+
+    def test_condition_mode_round_trips_for_any(self):
+        """`condition_mode` is always emitted, including the non-default 'any'."""
+        rule = Rule(
+            id="H446",
+            name="Test Rule",
+            author="user@example.com",
+            status="active",
+            type="differential-revision",
+            condition_mode="any",
+            conditions=[
+                Condition(type="differential-affected-files", operator="matches-regexp", value="@.*@")
+            ],
+        )
+        assert rule.condition_mode == "any"
+        data = rule.model_dump()
+        assert data["condition_mode"] == "any"
 
     def test_create_complete_rule(self):
         """Test creating a complete rule with all fields."""
