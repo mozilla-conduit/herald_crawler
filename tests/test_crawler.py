@@ -352,7 +352,8 @@ class TestExtractRulesWithFailures:
         )
 
     def test_do_nothing_rule_is_exported_end_to_end(self, rule_h446_html: str) -> None:
-        """A real "Do nothing." rule fixture is fetched, parsed, and exported intact."""
+        """A real "Do nothing." rule fixture is fetched, parsed, and exported with no
+        actions (the "Do nothing." item is understood but not exported as an Action)."""
         mock_client = Mock(spec=HeraldClient)
         mock_client.fetch_rule.return_value = rule_h446_html
 
@@ -362,20 +363,21 @@ class TestExtractRulesWithFailures:
         assert failed_ids == set()
         assert [rule.id for rule in rules] == ["H446"]
         assert rules[0].status == "active"
-        assert [action.type for action in rules[0].actions] == ["do-nothing"]
+        assert rules[0].actions == []
 
     def test_rule_with_no_reviewers_is_exported_with_actions_intact(self) -> None:
-        """A rule whose only action is do-nothing is exported, not dropped."""
+        """A rule whose only action is "Do nothing." (parsed to an empty actions list)
+        is exported, not dropped."""
         mock_client = Mock(spec=HeraldClient)
         crawler = HeraldCrawler(client=mock_client)
-        do_nothing_rule = self._rule("H452", "active", [Action(type="do-nothing")])
+        do_nothing_rule = self._rule("H452", "active", [])
         crawler.extract_rule = Mock(return_value=do_nothing_rule)  # type: ignore[method-assign]
 
         rules, failed_ids = crawler.extract_rules_with_failures(["H452"])
 
         assert failed_ids == set()
         assert [rule.id for rule in rules] == ["H452"]
-        assert rules[0].actions == [Action(type="do-nothing")]
+        assert rules[0].actions == []
 
     def test_disabled_rule_is_skipped_not_counted_as_failure(self) -> None:
         """Disabled remains the one exclusion in extract_rules_with_failures."""
@@ -402,7 +404,7 @@ class TestExtractRulesWithFailures:
         rules_by_id = {
             "H100": self._rule("H100", "disabled", []),
             "H101": self._rule("H101", "disabled", []),
-            "H452": self._rule("H452", "active", [Action(type="do-nothing")]),
+            "H452": self._rule("H452", "active", []),
         }
         crawler.extract_rule = Mock(  # type: ignore[method-assign]
             side_effect=lambda rule_id: rules_by_id[rule_id]

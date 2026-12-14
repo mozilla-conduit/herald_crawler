@@ -765,9 +765,14 @@ class RuleDetailPageParser:
         if "Send an email to rule author" in text:
             return Action(type="email-rule-author", targets=[])
 
-        # Do nothing
+        # Do nothing: this is an explicit Herald action, but it has no
+        # observable effect, so we don't export it as an Action. We still
+        # match the text here (rather than letting it fall through) so it
+        # doesn't get mis-reported as an "unknown" action below. A rule
+        # whose only action is "Do nothing." is exported with an empty
+        # "actions": [] list.
         if text == "Do nothing." or text.startswith("Do nothing"):
-            return Action(type="do-nothing", targets=[])
+            return None
 
         # Require secure mail
         if "Require mail content" in text and "secure" in text.lower():

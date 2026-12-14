@@ -526,6 +526,50 @@ class TestRuleDetailPageParser:
         assert reviewers[0].blocking is True
         assert reviewers[0].is_group is None
 
+    def test_do_nothing_action_is_not_exported(self):
+        """A "Do nothing." action item yields no Action at all (bug 2083573).
+
+        It must not be dropped by falling through to the generic "unknown"
+        fallback either: that would mislabel an understood, expected action
+        as a parse failure.
+        """
+        html = """
+        <html>
+        <body>
+        <p class="herald-list-description">Take these actions the first time this rule matches:</p>
+        <div class="herald-list-item">
+            Do nothing.
+        </div>
+        </body>
+        </html>
+        """
+        parser = RuleDetailPageParser(html)
+        actions = parser._extract_actions()
+
+        assert actions == []
+
+    def test_do_nothing_action_does_not_suppress_other_actions(self):
+        """A "Do nothing." item is dropped while sibling actions are kept intact."""
+        html = """
+        <html>
+        <body>
+        <p class="herald-list-description">Take these actions the first time this rule matches:</p>
+        <div class="herald-list-item">
+            Do nothing.
+        </div>
+        <div class="herald-list-item">
+            Add comment: looks fine to me
+        </div>
+        </body>
+        </html>
+        """
+        parser = RuleDetailPageParser(html)
+        actions = parser._extract_actions()
+
+        assert len(actions) == 1
+        assert actions[0].type == "add-comment"
+        assert actions[0].targets == ["looks fine to me"]
+
 
 class TestHeraldRuleCondition:
     """Tests for the "Another Herald rule matches" condition (bug 2104336).
