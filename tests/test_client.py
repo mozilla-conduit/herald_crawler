@@ -106,11 +106,10 @@ class TestHeraldClientInit:
 
     def test_from_environment_missing_url_raises_error(self) -> None:
         """Test that missing PHABRICATOR_URL raises ValueError."""
-        with patch.dict(os.environ, {}, clear=True):
-            with pytest.raises(
-                ValueError, match="PHABRICATOR_URL environment variable is required"
-            ):
-                HeraldClient.from_environment()
+        with patch.dict(os.environ, {}, clear=True), pytest.raises(
+            ValueError, match="PHABRICATOR_URL environment variable is required"
+        ):
+            HeraldClient.from_environment()
 
     def test_from_environment_invalid_timeout_raises_error(self) -> None:
         """Test that invalid HERALD_SCRAPER_TIMEOUT raises ValueError."""
@@ -121,9 +120,8 @@ class TestHeraldClientInit:
                 "HERALD_SCRAPER_TIMEOUT": "not-a-number",
             },
             clear=True,
-        ):
-            with pytest.raises(ValueError, match="HERALD_SCRAPER_TIMEOUT must be a number"):
-                HeraldClient.from_environment()
+        ), pytest.raises(ValueError, match="HERALD_SCRAPER_TIMEOUT must be a number"):
+            HeraldClient.from_environment()
 
 
 class TestHeraldClientFetch:
@@ -219,9 +217,8 @@ class TestHeraldClientFetch:
 
         client = HeraldClient(base_url="https://phabricator.example.com")
 
-        with patch("herald_scraper.rate_limit.time.sleep"):
-            with pytest.raises(RateLimitError):
-                client.fetch_page("/H420")
+        with patch("herald_scraper.rate_limit.time.sleep"), pytest.raises(RateLimitError):
+            client.fetch_page("/H420")
 
         assert len(responses.calls) == MAX_RATE_LIMIT_RETRIES + 1
 

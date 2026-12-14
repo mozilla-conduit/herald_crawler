@@ -1,7 +1,8 @@
 """Data models for Herald rules extraction using Pydantic."""
 
 from datetime import datetime
-from typing import List, Dict, Literal, Optional, Any
+from typing import Any, Dict, List, Literal, Optional
+
 from pydantic import BaseModel, Field
 
 

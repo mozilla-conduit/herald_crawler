@@ -130,22 +130,13 @@ def main():
     parser = argparse.ArgumentParser(
         description="Test PMO API for GitHub username lookup (two-step process)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=__doc__
+        epilog=__doc__,
     )
+    parser.add_argument("--username", required=True, help="Phabricator username to look up")
     parser.add_argument(
-        "--username",
-        required=True,
-        help="Phabricator username to look up"
+        "--verbose", "-v", action="store_true", help="Show detailed request/response info"
     )
-    parser.add_argument(
-        "--verbose", "-v",
-        action="store_true",
-        help="Show detailed request/response info"
-    )
-    parser.add_argument(
-        "--save-dir",
-        help="Save responses to directory (for fixtures)"
-    )
+    parser.add_argument("--save-dir", help="Save responses to directory (for fixtures)")
 
     args = parser.parse_args()
 

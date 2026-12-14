@@ -1,14 +1,15 @@
 """Tests for Herald page parsers."""
 
-import pytest
 from pathlib import Path
+
+import pytest
 
 from herald_scraper.exceptions import RuleParseError
 from herald_scraper.parsers import (
     ListingPageParser,
-    RuleDetailPageParser,
-    ProjectPageParser,
     ProjectMembersPageParser,
+    ProjectPageParser,
+    RuleDetailPageParser,
 )
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
@@ -303,12 +304,12 @@ class TestRuleDetailPageParser:
         assert condition_mode == "all", "Expected ALL-mode conditions for this fixture"
         assert rule_name == expected["name"], "Rule name mismatch"
         # Check author matches expected anonymized value
-        assert (
-            author == expected["author"]
-        ), f"Author mismatch: got '{author}', expected '{expected['author']}'"
-        assert (
-            is_global == expected["is_global"]
-        ), f"is_global mismatch: got {is_global}, expected {expected['is_global']}"
+        assert author == expected["author"], (
+            f"Author mismatch: got '{author}', expected '{expected['author']}'"
+        )
+        assert is_global == expected["is_global"], (
+            f"is_global mismatch: got {is_global}, expected {expected['is_global']}"
+        )
 
         # Check conditions - should have at least one
         assert len(conditions) > 0, "No conditions extracted"
@@ -337,9 +338,9 @@ class TestRuleDetailPageParser:
             all_reviewers.extend([r.target for r in action.reviewers])
 
         for expected_reviewer in expected["reviewers"]:
-            assert (
-                expected_reviewer in all_reviewers
-            ), f"Expected reviewer '{expected_reviewer}' not found. Found: {all_reviewers}"
+            assert expected_reviewer in all_reviewers, (
+                f"Expected reviewer '{expected_reviewer}' not found. Found: {all_reviewers}"
+            )
 
         # Check blocking status
         if expected["blocking"]:
@@ -592,9 +593,7 @@ class TestHeraldRuleCondition:
         """Neither href nor link text carries an id: degrade to the name, log a warning."""
         import logging
 
-        html = self._html_with_condition(
-            '<a class="phui-handle">Some Rule Name With No Id</a>'
-        )
+        html = self._html_with_condition('<a class="phui-handle">Some Rule Name With No Id</a>')
         parser = RuleDetailPageParser(html)
 
         with caplog.at_level(logging.WARNING):
@@ -669,14 +668,12 @@ class TestConditionMode:
         """
         parser = RuleDetailPageParser(html)
 
-        with caplog.at_level(logging.WARNING):
-            with pytest.raises(RuleParseError) as exc_info:
-                parser._extract_conditions("H999")
+        with caplog.at_level(logging.WARNING), pytest.raises(RuleParseError) as exc_info:
+            parser._extract_conditions("H999")
 
         assert "H999" in str(exc_info.value)
         assert any(
-            "no recognised conditions header" in record.message.lower()
-            for record in caplog.records
+            "no recognised conditions header" in record.message.lower() for record in caplog.records
         )
         assert any("H999" in record.message for record in caplog.records)
 
@@ -702,14 +699,11 @@ class TestConditionMode:
         """
         parser = RuleDetailPageParser(html)
 
-        with caplog.at_level(logging.WARNING):
-            with pytest.raises(RuleParseError) as exc_info:
-                parser._extract_conditions("H998")
+        with caplog.at_level(logging.WARNING), pytest.raises(RuleParseError) as exc_info:
+            parser._extract_conditions("H998")
 
         assert "H998" in str(exc_info.value)
-        assert any(
-            "zero condition items" in record.message.lower() for record in caplog.records
-        )
+        assert any("zero condition items" in record.message.lower() for record in caplog.records)
         # The two failure modes must be distinguishable in the log: this one
         # recognised the header (mode=all), unlike the unrecognised-header case.
         assert any("mode=all" in record.message.lower() for record in caplog.records)
@@ -818,33 +812,33 @@ class TestProjectPageParser:
         info = parser.extract_project_info()
 
         # Check slug
-        assert (
-            info["id"] == expected["slug"]
-        ), f"Slug mismatch: got '{info['id']}', expected '{expected['slug']}'"
+        assert info["id"] == expected["slug"], (
+            f"Slug mismatch: got '{info['id']}', expected '{expected['slug']}'"
+        )
 
         # Check project_id
-        assert (
-            info["project_id"] == expected["project_id"]
-        ), f"Project ID mismatch: got '{info['project_id']}', expected '{expected['project_id']}'"
+        assert info["project_id"] == expected["project_id"], (
+            f"Project ID mismatch: got '{info['project_id']}', expected '{expected['project_id']}'"
+        )
 
         # Check display name
-        assert (
-            info["display_name"] == expected["display_name"]
-        ), f"Display name mismatch: got '{info['display_name']}', expected '{expected['display_name']}'"
+        assert info["display_name"] == expected["display_name"], (
+            f"Display name mismatch: got '{info['display_name']}', expected '{expected['display_name']}'"
+        )
 
         # Check members
         assert isinstance(info["members"], list), "Members should be a list"
 
         if "member_count" in expected:
             # Check member count (names are anonymized with USER- prefix)
-            assert (
-                len(info["members"]) == expected["member_count"]
-            ), f"Member count mismatch: got {len(info['members'])}, expected {expected['member_count']}"
+            assert len(info["members"]) == expected["member_count"], (
+                f"Member count mismatch: got {len(info['members'])}, expected {expected['member_count']}"
+            )
         elif "min_members" in expected:
             # Check minimum member count
-            assert (
-                len(info["members"]) >= expected["min_members"]
-            ), f"Expected at least {expected['min_members']} members, got {len(info['members'])}"
+            assert len(info["members"]) >= expected["min_members"], (
+                f"Expected at least {expected['min_members']} members, got {len(info['members'])}"
+            )
 
     def test_extract_slug_from_tag_link(self):
         """Test extracting project slug from tag link in 'Looks Like' section."""
@@ -1029,7 +1023,7 @@ class TestProjectMembersPageParser:
         members = parser.extract_members()
 
         assert len(members) == expected["count"], (
-            f"Expected {expected['count']} members for {group_slug}, " f"got {len(members)}"
+            f"Expected {expected['count']} members for {group_slug}, got {len(members)}"
         )
 
         # If exact members list is provided, verify it
@@ -1116,9 +1110,9 @@ class TestParserIntegration:
 
         # Should have parsed at least one rule if we have fixtures
         if len(available_fixtures) > 0:
-            assert (
-                len(parsed_rules) > 0
-            ), f"Expected to parse at least one rule, but parsed {len(parsed_rules)} from {len(available_fixtures)} fixtures"
+            assert len(parsed_rules) > 0, (
+                f"Expected to parse at least one rule, but parsed {len(parsed_rules)} from {len(available_fixtures)} fixtures"
+            )
 
     def test_global_rules_fixture_coverage(self):
         """Test that global rules from listing have corresponding fixtures.

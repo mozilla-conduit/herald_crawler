@@ -525,9 +525,7 @@ class StmoGitHubMapper:
                 f"{user.username} ({user.user_id})"
             )
 
-    def _index_by_local_part(
-        self, users: Dict[str, GitHubUser]
-    ) -> Dict[str, GitHubUser]:
+    def _index_by_local_part(self, users: Dict[str, GitHubUser]) -> Dict[str, GitHubUser]:
         """Index users by email local part, dropping ambiguous collisions."""
         index: Dict[str, GitHubUser] = {}
         collisions: Set[str] = set()
@@ -771,9 +769,7 @@ class UsernameResolver:
         logger.debug(f"Extracted {len(username_refs)} unique usernames from {len(groups)} groups")
         return username_refs
 
-    def _fetch_phab_info(
-        self, username: str
-    ) -> Tuple[Optional[str], Optional[str]]:
+    def _fetch_phab_info(self, username: str) -> Tuple[Optional[str], Optional[str]]:
         """Fetch ``(bmo_id, real_name)`` for a Phabricator user.
 
         Returns ``(None, None)`` if no Conduit client is configured, the
@@ -834,8 +830,7 @@ class UsernameResolver:
             override = self.manual_mapping[lookup_name]
             self._cache[lookup_name] = override
             logger.info(
-                f"Manual mapping: {lookup_name} -> {override.username} "
-                f"(ID: {override.user_id})"
+                f"Manual mapping: {lookup_name} -> {override.username} (ID: {override.user_id})"
             )
             return override
 
@@ -887,8 +882,7 @@ class UsernameResolver:
                 if attempt >= MAX_RATE_LIMIT_RETRIES:
                     self._unresolved[lookup_name] = "rate_limited"
                     logger.error(
-                        f"Giving up on {lookup_name} after {attempt + 1} rate-limited "
-                        f"attempts: {e}"
+                        f"Giving up on {lookup_name} after {attempt + 1} rate-limited attempts: {e}"
                     )
                     return None
                 wait = rate_limit_backoff_seconds(e, attempt)
@@ -900,7 +894,7 @@ class UsernameResolver:
                 time.sleep(wait)
                 continue
             except Exception as e:
-                reason = f"error: {str(e)}"
+                reason = f"error: {e!s}"
                 self._unresolved[lookup_name] = reason
                 logger.warning(f"Error resolving {lookup_name}: {e}")
                 return None
@@ -919,14 +913,11 @@ class UsernameResolver:
 
         return None  # pragma: no cover - loop always returns or continues
 
-    def _accept_stmo_user(
-        self, lookup_name: str, user: GitHubUser, via: str
-    ) -> GitHubUser:
+    def _accept_stmo_user(self, lookup_name: str, user: GitHubUser, via: str) -> GitHubUser:
         """Cache and log a user the STMO directory answered for."""
         self._cache[lookup_name] = user
         logger.debug(
-            f"STMO GitHub map ({via}): {lookup_name} -> {user.username} "
-            f"(ID: {user.user_id})"
+            f"STMO GitHub map ({via}): {lookup_name} -> {user.username} (ID: {user.user_id})"
         )
         return user
 
@@ -948,9 +939,7 @@ class UsernameResolver:
             self.github_mapper = None
             return None
 
-    def _github_user_from_stmo(
-        self, username: str, lookup_name: str
-    ) -> Optional[GitHubUser]:
+    def _github_user_from_stmo(self, username: str, lookup_name: str) -> Optional[GitHubUser]:
         """Look a user up in STMO's staff directory by name or email.
 
         The Phab username is tried against the directory's LDAP username
@@ -1064,5 +1053,3 @@ class UsernameResolver:
         self._unresolved.clear()
         self._phab_info_cache.clear()
         logger.debug("Username resolver cache cleared")
-
-

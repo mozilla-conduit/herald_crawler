@@ -34,7 +34,6 @@ from typing import Any, Dict, List, Optional
 
 import requests
 
-
 PHABRICATOR_INSTANCE = "https://phabricator.services.mozilla.com"
 FIXTURES_DIR = Path(__file__).parent.parent / "tests" / "fixtures" / "conduit"
 
@@ -94,7 +93,9 @@ class ConduitFetcher:
 
         # Check for API errors
         if result.get("error_code"):
-            raise Exception(f"Conduit error: {result.get('error_info')} (code: {result.get('error_code')})")
+            raise Exception(
+                f"Conduit error: {result.get('error_info')} (code: {result.get('error_code')})"
+            )
 
         return result
 

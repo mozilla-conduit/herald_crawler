@@ -5,33 +5,32 @@ from pathlib import Path
 from typing import List, Optional
 from unittest.mock import Mock
 
-
 from herald_scraper.client import HeraldClient
+from herald_scraper.crawler import (
+    HeraldCrawler,
+    _deduplicate_rule_ids,
+    _sort_rule_ids,
+    atomic_write_json,
+    load_existing_output,
+    load_manual_github_mapping,
+)
+from herald_scraper.models import (
+    Action,
+    Condition,
+    GitHubUser,
+    Group,
+    HeraldRulesOutput,
+    Metadata,
+    Reviewer,
+    Rule,
+    ScrapeStatus,
+    UnresolvedUser,
+)
 from herald_scraper.people_client import GitHubResolution
 from herald_scraper.resolvers import (
     StmoGitHubMapper,
     StmoGroupCollector,
     extract_group_slugs_from_rules,
-)
-from herald_scraper.crawler import (
-    HeraldCrawler,
-    _sort_rule_ids,
-    _deduplicate_rule_ids,
-    load_existing_output,
-    load_manual_github_mapping,
-    atomic_write_json,
-)
-from herald_scraper.models import (
-    Action,
-    Condition,
-    Rule,
-    Group,
-    GitHubUser,
-    HeraldRulesOutput,
-    Metadata,
-    Reviewer,
-    ScrapeStatus,
-    UnresolvedUser,
 )
 
 
@@ -717,16 +716,12 @@ class TestLoadManualGithubMapping:
         assert mapping["alice"].user_id == 42
 
     def test_string_shorthand(self, tmp_path: Path) -> None:
-        mapping = load_manual_github_mapping(
-            self._write(tmp_path, {"bob": "bob-gh"})
-        )
+        mapping = load_manual_github_mapping(self._write(tmp_path, {"bob": "bob-gh"}))
         assert mapping["bob"].username == "bob-gh"
         assert mapping["bob"].user_id is None
 
     def test_user_id_only(self, tmp_path: Path) -> None:
-        mapping = load_manual_github_mapping(
-            self._write(tmp_path, {"carol": {"user_id": 7}})
-        )
+        mapping = load_manual_github_mapping(self._write(tmp_path, {"carol": {"user_id": 7}}))
         assert mapping["carol"].username is None
         assert mapping["carol"].user_id == 7
 
@@ -916,7 +911,9 @@ class TestResumeFromExistingOutput:
 
         mock_client = Mock(spec=HeraldClient)
         mock_client.base_url = "https://phabricator.example.com"
-        mock_client.fetch_listing.return_value = '<html><body><a href="/H420">H420</a></body></html>'
+        mock_client.fetch_listing.return_value = (
+            '<html><body><a href="/H420">H420</a></body></html>'
+        )
         mock_client.fetch_rule.side_effect = requests.RequestException("boom")
 
         crawler = HeraldCrawler(client=mock_client)
@@ -955,7 +952,9 @@ class TestResumeFromExistingOutput:
 
         mock_client = Mock(spec=HeraldClient)
         mock_client.base_url = "https://phabricator.example.com"
-        mock_client.fetch_listing.return_value = '<html><body><a href="/H420">H420</a></body></html>'
+        mock_client.fetch_listing.return_value = (
+            '<html><body><a href="/H420">H420</a></body></html>'
+        )
         mock_client.fetch_rule.return_value = "<html><body></body></html>"
 
         crawler = HeraldCrawler(client=mock_client)
@@ -1214,7 +1213,9 @@ class TestGroupCollectionViaStmo:
         """A crawler whose listing yields a single rule page."""
         mock_client = Mock(spec=HeraldClient)
         mock_client.base_url = "https://phabricator.example.com"
-        mock_client.fetch_listing.return_value = '<html><body><a href="/H420">H420</a></body></html>'
+        mock_client.fetch_listing.return_value = (
+            '<html><body><a href="/H420">H420</a></body></html>'
+        )
         mock_client.fetch_rule.return_value = rule_h420_html
         return HeraldCrawler(client=mock_client)
 
@@ -1305,6 +1306,7 @@ class TestGroupCollectionViaStmo:
         assert output.metadata.scrape_status is not None
         assert output.metadata.scrape_status.groups_complete is False
 
+
 class TestGithubResolutionWithoutPmoCookie:
     """GitHub resolution runs even with no People Directory client."""
 
@@ -1312,7 +1314,9 @@ class TestGithubResolutionWithoutPmoCookie:
     def _crawler(rule_h420_html: str) -> HeraldCrawler:
         mock_client = Mock(spec=HeraldClient)
         mock_client.base_url = "https://phabricator.example.com"
-        mock_client.fetch_listing.return_value = '<html><body><a href="/H420">H420</a></body></html>'
+        mock_client.fetch_listing.return_value = (
+            '<html><body><a href="/H420">H420</a></body></html>'
+        )
         mock_client.fetch_rule.return_value = rule_h420_html
         return HeraldCrawler(client=mock_client)
 
@@ -1361,7 +1365,9 @@ class TestGithubResolutionViaStmoMap:
     def _crawler(rule_h420_html: str) -> HeraldCrawler:
         mock_client = Mock(spec=HeraldClient)
         mock_client.base_url = "https://phabricator.example.com"
-        mock_client.fetch_listing.return_value = '<html><body><a href="/H420">H420</a></body></html>'
+        mock_client.fetch_listing.return_value = (
+            '<html><body><a href="/H420">H420</a></body></html>'
+        )
         mock_client.fetch_rule.return_value = rule_h420_html
         return HeraldCrawler(client=mock_client)
 
@@ -1379,9 +1385,7 @@ class TestGithubResolutionViaStmoMap:
         mapper = Mock(spec=StmoGitHubMapper)
         mapper.user_for_username.return_value = None
         mapper.user_for_email.side_effect = lambda email: as_user(by_email.get(email))
-        mapper.user_for_local_part.side_effect = lambda part: as_user(
-            by_local_part.get(part)
-        )
+        mapper.user_for_local_part.side_effect = lambda part: as_user(by_local_part.get(part))
         mapper.user_for_bugzilla_id.return_value = None
         return mapper
 

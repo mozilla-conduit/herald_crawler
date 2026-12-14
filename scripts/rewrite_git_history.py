@@ -85,10 +85,7 @@ def generate_expressions(mapping: Dict[str, Dict[str, str]]) -> List[Tuple[str, 
     return expressions
 
 
-def write_expressions_file(
-    expressions: List[Tuple[str, str]],
-    output_path: str
-) -> None:
+def write_expressions_file(expressions: List[Tuple[str, str]], output_path: str) -> None:
     """Write expressions to a file for git-filter-repo.
 
     Format: literal:old==>new (one per line)
@@ -190,24 +187,19 @@ def filename_callback(filename):
 def check_git_filter_repo() -> bool:
     """Check if git-filter-repo is installed."""
     try:
-        result = subprocess.run(
-            ["git", "filter-repo", "--version"],
-            capture_output=True,
-            text=True
-        )
+        result = subprocess.run(["git", "filter-repo", "--version"], capture_output=True, text=True)
         return result.returncode == 0
     except FileNotFoundError:
         return False
 
 
-def run_git_filter_repo(
-    expressions_file: str,
-    dry_run: bool = True
-) -> int:
+def run_git_filter_repo(expressions_file: str, dry_run: bool = True) -> int:
     """Run git-filter-repo with the expressions file."""
     cmd = [
-        "git", "filter-repo",
-        "--replace-text", expressions_file,
+        "git",
+        "filter-repo",
+        "--replace-text",
+        expressions_file,
         "--force",
     ]
 

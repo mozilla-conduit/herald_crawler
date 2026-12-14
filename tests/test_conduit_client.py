@@ -270,9 +270,7 @@ class TestConduitClientBugzillaAccountSearch:
             return data
 
     @pytest.fixture
-    def bugzilla_account_search_empty_response(
-        self, conduit_fixtures_path: Path
-    ) -> Dict[str, Any]:
+    def bugzilla_account_search_empty_response(self, conduit_fixtures_path: Path) -> Dict[str, Any]:
         with open(conduit_fixtures_path / "bugzilla_account_search_empty_response.json") as f:
             data: Dict[str, Any] = json.load(f)
             return data
@@ -300,9 +298,7 @@ class TestConduitClientBugzillaAccountSearch:
 
             conduit_client.bugzilla_account_search(phids=["PHID-USER-x"])
 
-            mock_call.assert_called_once_with(
-                "bugzilla.account.search", {"phids": ["PHID-USER-x"]}
-            )
+            mock_call.assert_called_once_with("bugzilla.account.search", {"phids": ["PHID-USER-x"]})
 
     def test_by_id(self, conduit_client: ConduitClient) -> None:
         with patch.object(conduit_client, "call_method") as mock_call:
@@ -363,9 +359,7 @@ class TestConduitClientRateLimit:
         assert result == project_search_response["result"]
         assert mock_session.post.call_count == 2
 
-    def test_call_method_gives_up_after_max_retries(
-        self, conduit_client: ConduitClient
-    ) -> None:
+    def test_call_method_gives_up_after_max_retries(self, conduit_client: ConduitClient) -> None:
         with patch.object(conduit_client, "_session") as mock_session:
             mock_session.post.return_value = self._limited_response("1")
 

@@ -82,8 +82,7 @@ class StmoClient:
         parsed = urlparse(base_url)
         if not parsed.scheme or not parsed.netloc:
             raise ValueError(
-                f"Invalid base_url: '{base_url}'. "
-                f"Must be a complete URL (e.g., {DEFAULT_STMO_URL})"
+                f"Invalid base_url: '{base_url}'. Must be a complete URL (e.g., {DEFAULT_STMO_URL})"
             )
 
         if isinstance(data_source, str) and not data_source.strip():
@@ -161,15 +160,11 @@ class StmoClient:
                 return self._data_source_id
 
         names = ", ".join(sorted(repr(str(s.get("name"))) for s in available)) or "none"
-        raise StmoError(
-            f"No STMO data source named {self.data_source!r}. Available: {names}"
-        )
+        raise StmoError(f"No STMO data source named {self.data_source!r}. Available: {names}")
 
     def list_data_sources(self) -> List[Dict[str, Any]]:
         """List the data sources the API key can see."""
-        response = self._session.get(
-            f"{self.base_url}/api/data_sources", timeout=self.timeout
-        )
+        response = self._session.get(f"{self.base_url}/api/data_sources", timeout=self.timeout)
         body = self._decode_body(response, "/api/data_sources")
         if not isinstance(body, list):
             raise StmoError(f"STMO returned unexpected data source list: {type(body).__name__}")
@@ -196,9 +191,7 @@ class StmoClient:
         result_id = self._await_result_id(job)
         return self._fetch_rows(result_id)
 
-    def _start_query(
-        self, sql: str, parameters: Optional[Dict[str, Any]]
-    ) -> Dict[str, Any]:
+    def _start_query(self, sql: str, parameters: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         """Submit the SQL and return the job Redash created for it."""
         payload: Dict[str, Any] = {
             "query": sql,
@@ -294,9 +287,7 @@ class StmoClient:
 
     def _post_once(self, path: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         """Make a single POST attempt against a Redash endpoint."""
-        response = self._session.post(
-            f"{self.base_url}{path}", json=payload, timeout=self.timeout
-        )
+        response = self._session.post(f"{self.base_url}{path}", json=payload, timeout=self.timeout)
         return self._decode(response, path)
 
     def _decode(self, response: requests.Response, path: str) -> Dict[str, Any]:

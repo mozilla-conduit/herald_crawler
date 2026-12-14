@@ -149,7 +149,7 @@ class GitHubUsernameResolver:
                 time.sleep(wait)
                 continue
             except Exception as e:
-                self._mark_unresolved(username, f"error: {str(e)}")
+                self._mark_unresolved(username, f"error: {e!s}")
                 return None
 
             if github_username:
@@ -279,7 +279,9 @@ def main():
         usernames.extend(args.usernames)
     if args.file:
         with open(args.file) as f:
-            usernames.extend(line.strip() for line in f if line.strip() and not line.startswith("#"))
+            usernames.extend(
+                line.strip() for line in f if line.strip() and not line.startswith("#")
+            )
 
     if not usernames:
         print("ERROR: Must specify --usernames or --file")

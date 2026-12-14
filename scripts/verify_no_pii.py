@@ -27,9 +27,9 @@ FIXTURES_DIR = Path(__file__).parent.parent / "tests" / "fixtures"
 
 # Patterns that indicate anonymized values (these are OK)
 ANONYMIZED_PATTERNS = [
-    r"^user\d+$",           # user1, user2, etc.
-    r"^ghuser\d+$",         # ghuser1, ghuser2, etc.
-    r"^\d{6}$",             # 6-digit GitHub IDs like 100001
+    r"^user\d+$",  # user1, user2, etc.
+    r"^ghuser\d+$",  # ghuser1, ghuser2, etc.
+    r"^\d{6}$",  # 6-digit GitHub IDs like 100001
 ]
 
 # Known non-PII values that are OK to keep
@@ -88,13 +88,15 @@ def extract_potential_usernames_from_html(content: str) -> Set[str]:
             potential.add(username)
 
     # Pattern: >text</a> that could be usernames in user links
-    for match in re.finditer(r'>([a-zA-Z][a-zA-Z0-9_-]{2,30})</a>', content):
+    for match in re.finditer(r">([a-zA-Z][a-zA-Z0-9_-]{2,30})</a>", content):
         text = match.group(1)
         # Only if it looks like a username (not HTML tags, not all caps, etc.)
-        if (not text.isupper() and
-            not is_anonymized(text) and
-            not is_safe_value(text) and
-            not text.startswith(("H", "PHID-", "rMOZILLA", "rFIREFOX"))):
+        if (
+            not text.isupper()
+            and not is_anonymized(text)
+            and not is_safe_value(text)
+            and not text.startswith(("H", "PHID-", "rMOZILLA", "rFIREFOX"))
+        ):
             potential.add(text)
 
     return potential
@@ -108,7 +110,7 @@ def extract_potential_usernames_from_json(content: str) -> Set[str]:
         data = json.loads(content)
 
         # Check "username" field in REST responses
-        if "username" in data and data["username"]:
+        if data.get("username"):
             username = data["username"]
             if not is_anonymized(username) and not is_safe_value(username):
                 potential.add(username)
@@ -155,11 +157,15 @@ def check_fixture_filenames(mapping: Optional[Dict[str, Dict[str, str]]] = None)
         # Extract potential username from filename
         for suffix in ("_graphql", "_rest", ""):
             if filename.endswith(suffix):
-                potential_username = filename[:-len(suffix)] if suffix else filename
-                if (potential_username and
-                    not is_anonymized(potential_username) and
-                    not is_safe_value(potential_username) and
-                    not potential_username.startswith(("rule_", "listing", "search_", "nonexistent"))):
+                potential_username = filename[: -len(suffix)] if suffix else filename
+                if (
+                    potential_username
+                    and not is_anonymized(potential_username)
+                    and not is_safe_value(potential_username)
+                    and not potential_username.startswith(
+                        ("rule_", "listing", "search_", "nonexistent")
+                    )
+                ):
                     # This might be a real username
                     issues.append(f"Filename may contain real username: {filepath.name}")
                 break
@@ -168,8 +174,7 @@ def check_fixture_filenames(mapping: Optional[Dict[str, Dict[str, str]]] = None)
 
 
 def scan_fixtures(
-    mapping: Optional[Dict[str, Dict[str, str]]] = None,
-    verbose: bool = False
+    mapping: Optional[Dict[str, Dict[str, str]]] = None, verbose: bool = False
 ) -> Tuple[List[str], List[str]]:
     """Scan all fixtures for potential PII.
 
@@ -241,7 +246,8 @@ def main():
         help="Path to anonymization mapping JSON file (for stricter checking)",
     )
     parser.add_argument(
-        "--verbose", "-v",
+        "--verbose",
+        "-v",
         action="store_true",
         help="Show warnings about potential PII (not just confirmed)",
     )

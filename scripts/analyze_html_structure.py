@@ -6,9 +6,10 @@ This script examines the HTML structure of Herald rule pages to understand
 how conditions and actions are organized, helping with parser implementation.
 """
 
-from pathlib import Path
-from bs4 import BeautifulSoup
 import re
+from pathlib import Path
+
+from bs4 import BeautifulSoup
 
 
 def main() -> None:
@@ -29,9 +30,9 @@ def main() -> None:
 
     # Find conditions section
     conditions_header = soup.find(
-        'p',
-        class_='herald-list-description',
-        string=lambda t: t and 'When all of these conditions' in t
+        "p",
+        class_="herald-list-description",
+        string=lambda t: t and "When all of these conditions" in t,
     )
 
     if conditions_header:
@@ -40,23 +41,21 @@ def main() -> None:
         print("\nCondition items:")
 
         for sibling in conditions_header.find_next_siblings():
-            if sibling.name == 'p' and 'herald-list-description' in sibling.get('class', []):
+            if sibling.name == "p" and "herald-list-description" in sibling.get("class", []):
                 break
-            if sibling.name == 'div' and 'herald-list-item' in sibling.get('class', []):
+            if sibling.name == "div" and "herald-list-item" in sibling.get("class", []):
                 text = sibling.get_text(strip=True)
                 print(f"  - {text}")
 
                 # Check for regexp patterns
-                if 'matches regexp' in text:
-                    regexp_match = re.search(r'@(.+?)@', text)
+                if "matches regexp" in text:
+                    regexp_match = re.search(r"@(.+?)@", text)
                     if regexp_match:
                         print(f"    -> Regexp: {regexp_match.group(1)}")
 
     # Find actions section
     actions_header = soup.find(
-        'p',
-        class_='herald-list-description',
-        string=lambda t: t and 'Take these actions' in t
+        "p", class_="herald-list-description", string=lambda t: t and "Take these actions" in t
     )
 
     if actions_header:
@@ -65,19 +64,19 @@ def main() -> None:
         print("\nAction items:")
 
         for sibling in actions_header.find_next_siblings():
-            if sibling.name == 'div' and 'herald-list-item' in sibling.get('class', []):
+            if sibling.name == "div" and "herald-list-item" in sibling.get("class", []):
                 text = sibling.get_text(strip=True)
                 print(f"  - {text}")
 
                 # Check for reviewer links
-                links = sibling.find_all('a', class_='phui-handle')
+                links = sibling.find_all("a", class_="phui-handle")
                 for link in links:
-                    href = link.get('href', '')
+                    href = link.get("href", "")
                     link_text = link.get_text(strip=True)
                     print(f"    -> Reviewer: {link_text} (href: {href})")
 
                 # Check for blocking status
-                if 'blocking' in text.lower():
+                if "blocking" in text.lower():
                     print("    -> Blocking: True")
 
 

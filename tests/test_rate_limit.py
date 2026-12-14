@@ -41,7 +41,7 @@ class TestRateLimitWaitSeconds:
 
     @pytest.mark.parametrize("status_code", [403, 429])
     def test_retry_after_wins(self, status_code: int) -> None:
-        """"If the retry-after response header is present" it takes precedence."""
+        """ "If the retry-after response header is present" it takes precedence."""
         r = response(
             status_code,
             {"retry-after": "42", "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1"},

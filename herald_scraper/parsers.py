@@ -2,10 +2,12 @@
 
 import logging
 import re
-from typing import List, Dict, Literal, Optional, Any, NamedTuple
+from typing import Any, Dict, List, Literal, NamedTuple, Optional
+
 from bs4 import BeautifulSoup, Tag
+
 from herald_scraper.exceptions import RuleParseError
-from herald_scraper.models import Rule, Condition, Action, Reviewer
+from herald_scraper.models import Action, Condition, Reviewer, Rule
 
 
 class HandleInfo(NamedTuple):
@@ -740,7 +742,9 @@ class RuleDetailPageParser:
 
         # Add blocking reviewers
         if "Add blocking reviewers:" in text:
-            reviewers = self._extract_reviewers(item, text, "Add blocking reviewers:", blocking=True)
+            reviewers = self._extract_reviewers(
+                item, text, "Add blocking reviewers:", blocking=True
+            )
             return Action(type="add-reviewers", reviewers=reviewers)
 
         # Add (non-blocking) reviewers
@@ -991,9 +995,7 @@ class ProjectMembersPageParser:
 
         # Look for member cards with profile links: <a href="/p/{username}/" class="phui-oi-link">
         # The members page shows a list of user cards in a phui-oi-list-view
-        member_links = self.soup.find_all(
-            "a", class_="phui-oi-link", href=re.compile(r"^/p/")
-        )
+        member_links = self.soup.find_all("a", class_="phui-oi-link", href=re.compile(r"^/p/"))
         for link in member_links:
             href: str = link.get("href", "")  # type: ignore[assignment]
             # Extract username from /p/{username}/

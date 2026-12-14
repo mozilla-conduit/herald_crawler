@@ -6,7 +6,7 @@ import os
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Generator, List, Optional, Callable, Set, Tuple, Union
+from typing import Callable, Dict, Generator, List, Optional, Set, Tuple, Union
 from urllib.parse import urlparse
 
 import requests
@@ -17,9 +17,9 @@ from herald_scraper.exceptions import RuleParseError
 from herald_scraper.models import (
     GitHubUser,
     Group,
-    Rule,
     HeraldRulesOutput,
     Metadata,
+    Rule,
     ScrapeStatus,
     UnresolvedUser,
 )
@@ -130,8 +130,7 @@ def load_manual_github_mapping(file_path: Union[str, Path]) -> Dict[str, GitHubU
         raw = json.load(f)
     if not isinstance(raw, dict):
         raise ValueError(
-            f"Manual GitHub mapping at {file_path} must be a JSON object, "
-            f"got {type(raw).__name__}"
+            f"Manual GitHub mapping at {file_path} must be a JSON object, got {type(raw).__name__}"
         )
 
     mapping: Dict[str, GitHubUser] = {}
@@ -655,8 +654,6 @@ class HeraldCrawler:
             summary = ", ".join(
                 f"{count} {reason}" for reason, count in sorted(excluded_counts.items())
             )
-            logger.info(
-                f"Excluded {sum(excluded_counts.values())} rule(s) from export: {summary}"
-            )
+            logger.info(f"Excluded {sum(excluded_counts.values())} rule(s) from export: {summary}")
 
         return rules, failed_ids

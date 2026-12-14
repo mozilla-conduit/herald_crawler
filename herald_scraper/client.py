@@ -7,7 +7,6 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 
-
 from herald_scraper.exceptions import AuthenticationError
 from herald_scraper.rate_limit import raise_for_rate_limit, retry_on_rate_limit
 

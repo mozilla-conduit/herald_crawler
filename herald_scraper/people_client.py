@@ -174,9 +174,7 @@ class PeopleDirectoryClient:
             Raw JSON response with shape ``{"total", "next", "dinos": [...]}``
         """
         logger.debug(f"Searching profiles for: {query}")
-        response = self._session.get(
-            PMO_SEARCH_SIMPLE_URL, params={"q": query, "w": "all"}
-        )
+        response = self._session.get(PMO_SEARCH_SIMPLE_URL, params={"q": query, "w": "all"})
         self._check_response(response, f"searching profiles for {query}")
         result: dict = response.json()
         return result
@@ -254,22 +252,16 @@ class PeopleDirectoryClient:
                     f"PMO profile for {username} (PMO={canonical_name}) "
                     f"has no linked GitHub identity"
                 )
-                return GitHubResolution(
-                    username=None, user_id=None, reason="no_github_linked"
-                )
+                return GitHubResolution(username=None, user_id=None, reason="no_github_linked")
             logger.debug(f"No PMO profile found for: {username}")
-            return GitHubResolution(
-                username=None, user_id=None, reason="pmo_profile_not_found"
-            )
+            return GitHubResolution(username=None, user_id=None, reason="pmo_profile_not_found")
 
         # Convert ID string to int
         try:
             github_user_id = int(github_id)
         except ValueError:
             logger.warning(f"Invalid GitHub ID format: {github_id}")
-            return GitHubResolution(
-                username=None, user_id=None, reason="github_id_invalid"
-            )
+            return GitHubResolution(username=None, user_id=None, reason="github_id_invalid")
 
         # Optional BMO id cross-check. Ensures the PMO profile we resolved
         # actually belongs to the Phabricator user we started from — catches
@@ -291,9 +283,7 @@ class PeopleDirectoryClient:
                     f"BMO id mismatch for {username} (PMO={canonical_name}): "
                     f"phabricator={expected_bmo_id!r} pmo={actual_bmo_id!r}"
                 )
-                return GitHubResolution(
-                    username=None, user_id=None, reason="bmo_id_mismatch"
-                )
+                return GitHubResolution(username=None, user_id=None, reason="bmo_id_mismatch")
 
         # Step 2: Get GitHub username from ID
         rest_response = self.get_github_username_by_id(github_id)
@@ -349,9 +339,7 @@ class PeopleDirectoryClient:
             bmo_response = self.get_bugzilla_id(candidate)
             candidate_bmo_id = extract_bugzilla_id(bmo_response)
             if candidate_bmo_id and candidate_bmo_id == expected_bmo_id:
-                logger.info(
-                    f"BMO id match: PMO username={candidate!r} bmo_id={expected_bmo_id!r}"
-                )
+                logger.info(f"BMO id match: PMO username={candidate!r} bmo_id={expected_bmo_id!r}")
                 return str(candidate)
         return None
 

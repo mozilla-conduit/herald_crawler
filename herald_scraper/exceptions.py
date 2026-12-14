@@ -6,8 +6,6 @@ from typing import Optional
 class HeraldScraperError(Exception):
     """Base exception for Herald scraper errors."""
 
-    pass
-
 
 class RateLimitError(HeraldScraperError):
     """Raised when an upstream API says we exceeded a rate limit.
@@ -28,8 +26,6 @@ class RateLimitError(HeraldScraperError):
 
 class AuthenticationError(HeraldScraperError):
     """Raised when authentication to Phabricator fails."""
-
-    pass
 
 
 class RuleParseError(HeraldScraperError):

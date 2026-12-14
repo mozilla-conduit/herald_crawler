@@ -6,8 +6,8 @@ Usage:
     python scripts/analyze_listing_simple.py
 """
 
-from pathlib import Path
 import re
+from pathlib import Path
 
 
 def analyze_listing():
@@ -38,7 +38,7 @@ def analyze_listing():
     print("=== PHIDs Found ===\n")
 
     phid_types = {}
-    for match in re.finditer(r'PHID-([A-Z]{4})-[a-z0-9]{20}', html):
+    for match in re.finditer(r"PHID-([A-Z]{4})-[a-z0-9]{20}", html):
         phid_type = match.group(1)
         phid_types[phid_type] = phid_types.get(phid_type, 0) + 1
 
@@ -50,7 +50,7 @@ def analyze_listing():
     # Sample some actual PHIDs
     sample_phids = {}
     for phid_type in list(phid_types.keys())[:5]:
-        match = re.search(f'PHID-{phid_type}-[a-z0-9]{{20}}', html)
+        match = re.search(f"PHID-{phid_type}-[a-z0-9]{{20}}", html)
         if match:
             sample_phids[phid_type] = match.group(0)
 
@@ -64,7 +64,7 @@ def analyze_listing():
     print("=== Projects/Tags Found ===\n")
 
     projects = set()
-    for match in re.finditer(r'/tag/([a-z0-9_-]+)/', html):
+    for match in re.finditer(r"/tag/([a-z0-9_-]+)/", html):
         projects.add(match.group(1))
 
     print(f"Found {len(projects)} project/tag references")
@@ -100,14 +100,14 @@ def analyze_listing():
     # Strategic sampling
     total = len(rule_ids_sorted)
     sample_indices = [
-        0,           # First
-        5,           # Early
-        15,          # Early-middle
+        0,  # First
+        5,  # Early
+        15,  # Early-middle
         total // 3,  # One third
         total // 2,  # Middle
         2 * total // 3,  # Two thirds
         total - 10,  # Near end
-        total - 1,   # Last
+        total - 1,  # Last
     ]
 
     sample_rules = [rule_ids_sorted[i] for i in sample_indices if i < total]

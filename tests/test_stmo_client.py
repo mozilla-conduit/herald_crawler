@@ -157,18 +157,14 @@ class TestStmoClientResolveDataSource:
     def test_name_match_is_case_and_space_insensitive(self) -> None:
         client = self._client("  telemetry (bigquery)  ")
         with patch.object(client._session, "get") as get:
-            get.return_value = make_response(
-                json_body=[{"id": 63, "name": "Telemetry (BigQuery)"}]
-            )
+            get.return_value = make_response(json_body=[{"id": 63, "name": "Telemetry (BigQuery)"}])
 
             assert client.resolve_data_source_id() == 63
 
     def test_resolution_is_cached(self) -> None:
         client = self._client("Telemetry (BigQuery)")
         with patch.object(client._session, "get") as get:
-            get.return_value = make_response(
-                json_body=[{"id": 63, "name": "Telemetry (BigQuery)"}]
-            )
+            get.return_value = make_response(json_body=[{"id": 63, "name": "Telemetry (BigQuery)"}])
 
             client.resolve_data_source_id()
             client.resolve_data_source_id()
@@ -222,9 +218,7 @@ class TestStmoClientRunQuery:
             client._session, "get"
         ) as get:
             post.return_value = make_response(json_body=job(JOB_SUCCESS, query_result_id=99))
-            get.return_value = make_response(
-                json_body=query_result(["n"], [{"n": 1}, {"n": 2}])
-            )
+            get.return_value = make_response(json_body=query_result(["n"], [{"n": 1}, {"n": 2}]))
 
             rows = client.run_query("SELECT n FROM t")
 
@@ -280,9 +274,7 @@ class TestStmoClientRunQuery:
             client._session, "get"
         ) as get:
             post.return_value = make_response(json_body=job(JOB_SUCCESS, query_result_id=99))
-            get.return_value = make_response(
-                json_body=query_result(["a", "b"], [["x", "y"]])
-            )
+            get.return_value = make_response(json_body=query_result(["a", "b"], [["x", "y"]]))
 
             rows = client.run_query("SELECT a, b FROM t")
 
@@ -324,9 +316,7 @@ class TestStmoClientRunQuery:
                 client.run_query("SELECT 1")
 
     def test_timeout_cancels_job_and_raises(self) -> None:
-        client = StmoClient(
-            api_key="k", data_source=1, poll_interval=0, poll_timeout=0
-        )
+        client = StmoClient(api_key="k", data_source=1, poll_interval=0, poll_timeout=0)
         with patch.object(client._session, "post") as post, patch.object(
             client._session, "delete"
         ) as delete:
@@ -339,9 +329,7 @@ class TestStmoClientRunQuery:
         assert delete.call_args[0][0].endswith("/api/jobs/job-1")
 
     def test_cancel_failure_does_not_mask_timeout(self) -> None:
-        client = StmoClient(
-            api_key="k", data_source=1, poll_interval=0, poll_timeout=0
-        )
+        client = StmoClient(api_key="k", data_source=1, poll_interval=0, poll_timeout=0)
         with patch.object(client._session, "post") as post, patch.object(
             client._session, "delete"
         ) as delete:
@@ -400,9 +388,7 @@ class TestStmoClientRateLimit:
 
     def test_persistent_rate_limit_raises(self, client: StmoClient) -> None:
         with patch.object(client._session, "post") as post:
-            post.return_value = make_response(
-                status_code=429, headers={"retry-after": "1"}
-            )
+            post.return_value = make_response(status_code=429, headers={"retry-after": "1"})
 
             with patch("herald_scraper.rate_limit.time.sleep"):
                 with pytest.raises(RateLimitError):
@@ -410,9 +396,7 @@ class TestStmoClientRateLimit:
 
         assert post.call_count == MAX_RATE_LIMIT_RETRIES + 1
 
-    def test_rate_limited_403_is_retried_not_reported_as_bad_key(
-        self, client: StmoClient
-    ) -> None:
+    def test_rate_limited_403_is_retried_not_reported_as_bad_key(self, client: StmoClient) -> None:
         """A 403 with rate-limit headers must not be mistaken for a bad API key."""
         with patch.object(client._session, "post") as post:
             post.side_effect = [

@@ -87,22 +87,12 @@ def main():
     parser = argparse.ArgumentParser(
         description="Fetch People Directory API responses for test fixtures",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=__doc__
+        epilog=__doc__,
     )
+    parser.add_argument("--usernames", nargs="+", help="Phabricator usernames to look up")
+    parser.add_argument("--file", help="File containing usernames (one per line)")
     parser.add_argument(
-        "--usernames",
-        nargs="+",
-        help="Phabricator usernames to look up"
-    )
-    parser.add_argument(
-        "--file",
-        help="File containing usernames (one per line)"
-    )
-    parser.add_argument(
-        "--delay",
-        type=float,
-        default=0.5,
-        help="Delay between requests in seconds (default: 0.5)"
+        "--delay", type=float, default=0.5, help="Delay between requests in seconds (default: 0.5)"
     )
 
     args = parser.parse_args()

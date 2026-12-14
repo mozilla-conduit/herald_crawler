@@ -6,9 +6,10 @@ Usage:
     python scripts/analyze_listing.py
 """
 
-from pathlib import Path
-from bs4 import BeautifulSoup
 import re
+from pathlib import Path
+
+from bs4 import BeautifulSoup
 
 
 def analyze_listing():
@@ -19,7 +20,9 @@ def analyze_listing():
 
     if not listing_path.exists():
         print(f"ERROR: {listing_path} not found")
-        print("Please run: curl -o tests/fixtures/rules/listing.html 'https://phabricator.services.mozilla.com/herald/query/all/'")
+        print(
+            "Please run: curl -o tests/fixtures/rules/listing.html 'https://phabricator.services.mozilla.com/herald/query/all/'"
+        )
         return
 
     html = listing_path.read_text()
@@ -36,11 +39,7 @@ def analyze_listing():
             if rule_id[0] == "H" and rule_id[1:].isdigit():
                 # Get the link text and any nearby context
                 text = link.get_text(strip=True)
-                rule_links.append({
-                    "id": rule_id,
-                    "text": text,
-                    "href": href
-                })
+                rule_links.append({"id": rule_id, "text": text, "href": href})
 
     print(f"Found {len(rule_links)} rule links")
     print(f"Rule ID range: {rule_links[0]['id']} to {rule_links[-1]['id']}\n")
@@ -57,7 +56,7 @@ def analyze_listing():
     rules_info = []
 
     for link in rule_links[:20]:  # Check first 20 rules
-        rule_id = link['id']
+        rule_id = link["id"]
 
         # Find the link element in the soup
         link_elem = soup.find("a", href=f"/{rule_id}")
@@ -81,19 +80,21 @@ def analyze_listing():
                 if "path" in row_text.lower() or "file" in row_text.lower():
                     characteristics.append("path-conditions")
 
-                rules_info.append({
-                    "id": rule_id,
-                    "text": link['text'],
-                    "row_text": row_text[:200],  # First 200 chars
-                    "characteristics": characteristics
-                })
+                rules_info.append(
+                    {
+                        "id": rule_id,
+                        "text": link["text"],
+                        "row_text": row_text[:200],  # First 200 chars
+                        "characteristics": characteristics,
+                    }
+                )
 
     # Print some examples
     if rules_info:
         print("\nSample rules with details:\n")
         for i, rule in enumerate(rules_info[:10]):
-            print(f"{i+1}. {rule['id']}: {rule['text']}")
-            if rule['characteristics']:
+            print(f"{i + 1}. {rule['id']}: {rule['text']}")
+            if rule["characteristics"]:
                 print(f"   Characteristics: {', '.join(rule['characteristics'])}")
             print(f"   Row: {rule['row_text'][:150]}...")
             print()
@@ -105,12 +106,12 @@ def analyze_listing():
 
     # Sample selection
     sample_rules = [
-        rule_links[0]['id'],   # First rule
-        rule_links[5]['id'],   # Early rule
-        rule_links[15]['id'],  # Middle-early
-        rule_links[30]['id'],  # Middle
-        rule_links[-10]['id'], # Near end
-        rule_links[-1]['id'],  # Last rule
+        rule_links[0]["id"],  # First rule
+        rule_links[5]["id"],  # Early rule
+        rule_links[15]["id"],  # Middle-early
+        rule_links[30]["id"],  # Middle
+        rule_links[-10]["id"],  # Near end
+        rule_links[-1]["id"],  # Last rule
     ]
 
     for i, rule_id in enumerate(sample_rules, 1):
@@ -125,7 +126,7 @@ def analyze_listing():
     print("=== PHIDs and Projects in Listing ===\n")
 
     phids = set()
-    for match in re.finditer(r'PHID-[A-Z]{4}-[a-z0-9]{20}', html):
+    for match in re.finditer(r"PHID-[A-Z]{4}-[a-z0-9]{20}", html):
         phids.add(match.group(0))
 
     print(f"Found {len(phids)} unique PHIDs in the listing")
@@ -137,7 +138,7 @@ def analyze_listing():
 
     # Look for project/group mentions
     projects = set()
-    for match in re.finditer(r'/tag/([a-z0-9_-]+)/', html):
+    for match in re.finditer(r"/tag/([a-z0-9_-]+)/", html):
         projects.add(match.group(1))
 
     print(f"Found {len(projects)} project/tag references")

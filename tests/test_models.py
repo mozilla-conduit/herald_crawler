@@ -1,20 +1,20 @@
 """Tests for Herald scraper data models."""
 
+from datetime import datetime, timezone
+
 import pytest
 from pydantic import ValidationError
 
-from datetime import datetime, timezone
-
 from herald_scraper.models import (
-    Condition,
-    Reviewer,
     Action,
-    Rule,
-    Group,
+    Condition,
     GitHubUser,
-    UnresolvedUser,
-    Metadata,
+    Group,
     HeraldRulesOutput,
+    Metadata,
+    Reviewer,
+    Rule,
+    UnresolvedUser,
 )
 
 
@@ -189,7 +189,9 @@ class TestRule:
             type="differential-revision",
             condition_mode="any",
             conditions=[
-                Condition(type="differential-affected-files", operator="matches-regexp", value="@.*@")
+                Condition(
+                    type="differential-affected-files", operator="matches-regexp", value="@.*@"
+                )
             ],
         )
         assert rule.condition_mode == "any"
