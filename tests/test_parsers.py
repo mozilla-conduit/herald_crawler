@@ -1,6 +1,9 @@
 """Tests for Herald page parsers."""
 
+from __future__ import annotations
+
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -662,7 +665,7 @@ class TestConditionMode:
     # All 69 fixtures under tests/fixtures/rules/ were grepped for the two
     # header sentences: exactly these 8 use "When any of these conditions are
     # met" and the remaining 61 use "When all of these conditions are met".
-    ANY_HEADER_FIXTURES = [
+    ANY_HEADER_FIXTURES: ClassVar[list[str]] = [
         "rule_H29.html",
         "rule_H130.html",
         "rule_H417.html",

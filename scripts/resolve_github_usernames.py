@@ -23,15 +23,15 @@ Output files:
     - github_usernames_cache.json: Cached resolved usernames with timestamps
     - unresolved_github_users.json: Users that couldn't be resolved (not found, no GitHub)
 """
+from __future__ import annotations
 
 import argparse
 import json
 import os
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
 
 # Add the project root to path so we can import herald_scraper
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -69,7 +69,7 @@ class GitHubUsernameResolver:
             with open(self.cache_file) as f:
                 data: dict = json.load(f)
                 return data
-        return {"usernames": {}, "metadata": {"created": datetime.now().isoformat()}}
+        return {"usernames": {}, "metadata": {"created": datetime.now(timezone.utc).isoformat()}}
 
     def _load_unresolved(self) -> dict:
         """Load unresolved users from file."""
@@ -77,21 +77,21 @@ class GitHubUsernameResolver:
             with open(self.unresolved_file) as f:
                 data: dict = json.load(f)
                 return data
-        return {"users": {}, "metadata": {"created": datetime.now().isoformat()}}
+        return {"users": {}, "metadata": {"created": datetime.now(timezone.utc).isoformat()}}
 
     def _save_cache(self) -> None:
         """Save cache to file."""
-        self._cache["metadata"]["updated"] = datetime.now().isoformat()
+        self._cache["metadata"]["updated"] = datetime.now(timezone.utc).isoformat()
         with open(self.cache_file, "w") as f:
             json.dump(self._cache, f, indent=2)
 
     def _save_unresolved(self) -> None:
         """Save unresolved users to file."""
-        self._unresolved["metadata"]["updated"] = datetime.now().isoformat()
+        self._unresolved["metadata"]["updated"] = datetime.now(timezone.utc).isoformat()
         with open(self.unresolved_file, "w") as f:
             json.dump(self._unresolved, f, indent=2)
 
-    def get_cached(self, username: str) -> Optional[str]:
+    def get_cached(self, username: str) -> str | None:
         """Get cached GitHub username if available.
 
         Args:
@@ -102,7 +102,7 @@ class GitHubUsernameResolver:
         """
         entry = self._cache["usernames"].get(username)
         if entry:
-            github_username: Optional[str] = entry.get("github_username")
+            github_username: str | None = entry.get("github_username")
             return github_username
         return None
 
@@ -110,10 +110,10 @@ class GitHubUsernameResolver:
         """Record why a username could not be resolved on this run."""
         self._unresolved["users"][username] = {
             "reason": reason,
-            "checked_at": datetime.now().isoformat(),
+            "checked_at": datetime.now(timezone.utc).isoformat(),
         }
 
-    def resolve(self, username: str, force: bool = False) -> Optional[str]:
+    def resolve(self, username: str, force: bool = False) -> str | None:
         """Resolve a single username.
 
         Previously unresolved users are always retried: a missing GitHub link
@@ -148,7 +148,7 @@ class GitHubUsernameResolver:
                 print(f"(rate limited, waiting {wait:.0f}s)", end=" ", flush=True)
                 time.sleep(wait)
                 continue
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - any lookup failure is recorded as unresolved
                 self._mark_unresolved(username, f"error: {e!s}")
                 return None
 
@@ -156,7 +156,7 @@ class GitHubUsernameResolver:
                 # Cache the result
                 self._cache["usernames"][username] = {
                     "github_username": github_username,
-                    "resolved_at": datetime.now().isoformat(),
+                    "resolved_at": datetime.now(timezone.utc).isoformat(),
                 }
                 # Remove from unresolved if it was there
                 if username in self._unresolved["users"]:
@@ -173,7 +173,7 @@ class GitHubUsernameResolver:
         usernames: list[str],
         force: bool = False,
         verbose: bool = True,
-    ) -> dict[str, Optional[str]]:
+    ) -> dict[str, str | None]:
         """Resolve a batch of usernames.
 
         Args:
@@ -184,7 +184,7 @@ class GitHubUsernameResolver:
         Returns:
             Dict mapping Phabricator usernames to GitHub usernames (or None)
         """
-        results: dict[str, Optional[str]] = {}
+        results: dict[str, str | None] = {}
         stats = {"cached": 0, "resolved": 0, "unresolved": 0, "errors": 0}
 
         for i, username in enumerate(usernames, 1):

@@ -160,7 +160,7 @@ def main():
         except requests.exceptions.HTTPError as e:
             print(f"  -> HTTP Error: {e}")
             results["errors"] += 1
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - keep fetching the rest of the people fixtures
             print(f"  -> Error: {e}")
             results["errors"] += 1
 

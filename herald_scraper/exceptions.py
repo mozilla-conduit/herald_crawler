@@ -1,6 +1,5 @@
 """Custom exceptions for Herald scraper."""
-
-from typing import Optional
+from __future__ import annotations
 
 
 class HeraldScraperError(Exception):
@@ -17,9 +16,9 @@ class RateLimitError(HeraldScraperError):
     no usable hint, leaving the wait up to the caller.
     """
 
-    retry_after: Optional[float]
+    retry_after: float | None
 
-    def __init__(self, message: str, retry_after: Optional[float] = None) -> None:
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
         self.retry_after = retry_after
         super().__init__(message)
 

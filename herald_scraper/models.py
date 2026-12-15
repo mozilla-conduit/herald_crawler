@@ -1,7 +1,8 @@
 """Data models for Herald rules extraction using Pydantic."""
+from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -21,12 +22,12 @@ class Reviewer(BaseModel):
 
     target: str = Field(..., description="Username, email, or group name")
     blocking: bool = Field(default=False, description="Whether this is a blocking reviewer")
-    is_group: Optional[bool] = Field(
+    is_group: bool | None = Field(
         default=None,
         description="True if target is a group/project, False if user, None if unknown",
     )
-    github_username: Optional[str] = Field(default=None, description="Resolved GitHub username")
-    github_user_id: Optional[int] = Field(
+    github_username: str | None = Field(default=None, description="Resolved GitHub username")
+    github_user_id: int | None = Field(
         default=None, description="Resolved GitHub numeric user ID"
     )
 
@@ -37,8 +38,8 @@ class Action(BaseModel):
     """Represents an action in a Herald rule."""
 
     type: str
-    reviewers: Optional[List[Reviewer]] = None
-    targets: Optional[List[str]] = None
+    reviewers: list[Reviewer] | None = None
+    targets: list[str] | None = None
 
     model_config = {"extra": "forbid"}
 
@@ -60,8 +61,8 @@ class Rule(BaseModel):
             "Phase 4.5 re-fetches every rule, so a defaulted value never survives a refresh."
         ),
     )
-    conditions: List[Condition] = Field(default_factory=list)
-    actions: List[Action] = Field(default_factory=list)
+    conditions: list[Condition] = Field(default_factory=list)
+    actions: list[Action] = Field(default_factory=list)
 
     model_config = {"extra": "forbid"}
 
@@ -71,7 +72,7 @@ class Group(BaseModel):
 
     id: str
     display_name: str
-    members: List[str] = Field(default_factory=list)
+    members: list[str] = Field(default_factory=list)
 
     model_config = {"extra": "forbid"}
 
@@ -83,7 +84,7 @@ class UnresolvedUser(BaseModel):
     reason: str = Field(
         ..., description="Why resolution failed: 'not_found', 'no_github_linked', or error message"
     )
-    referenced_in: List[str] = Field(
+    referenced_in: list[str] = Field(
         default_factory=list, description="Rule IDs that reference this user"
     )
 
@@ -93,8 +94,8 @@ class UnresolvedUser(BaseModel):
 class GitHubUser(BaseModel):
     """Resolved GitHub user information."""
 
-    username: Optional[str] = Field(default=None, description="GitHub username")
-    user_id: Optional[int] = Field(default=None, description="GitHub numeric user ID")
+    username: str | None = Field(default=None, description="GitHub username")
+    user_id: int | None = Field(default=None, description="GitHub numeric user ID")
 
     model_config = {"extra": "forbid"}
 
@@ -124,7 +125,7 @@ class Metadata(BaseModel):
         default=0, description="Number of users without GitHub usernames"
     )
     phabricator_instance: str
-    scrape_status: Optional[ScrapeStatus] = Field(
+    scrape_status: ScrapeStatus | None = Field(
         default=None, description="Completion status for resumable scraping"
     )
 
@@ -134,16 +135,16 @@ class Metadata(BaseModel):
 class HeraldRulesOutput(BaseModel):
     """Complete output structure for Herald rules extraction."""
 
-    rules: List[Rule] = Field(default_factory=list)
-    groups: Dict[str, Group] = Field(default_factory=dict)
-    github_users: Dict[str, GitHubUser] = Field(
+    rules: list[Rule] = Field(default_factory=list)
+    groups: dict[str, Group] = Field(default_factory=dict)
+    github_users: dict[str, GitHubUser] = Field(
         default_factory=dict,
         description="Mapping of Phabricator username to GitHub user info",
     )
-    unresolved_users: List[UnresolvedUser] = Field(
+    unresolved_users: list[UnresolvedUser] = Field(
         default_factory=list,
         description="Users whose GitHub username couldn't be resolved",
     )
-    metadata: Optional[Metadata] = None
+    metadata: Metadata | None = None
 
     model_config = {"extra": "forbid"}

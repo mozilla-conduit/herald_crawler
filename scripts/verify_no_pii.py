@@ -15,13 +15,13 @@ Usage:
     # Verbose output
     python scripts/verify_no_pii.py --verbose
 """
+from __future__ import annotations
 
 import argparse
 import json
 import re
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
 
 FIXTURES_DIR = Path(__file__).parent.parent / "tests" / "fixtures"
 
@@ -77,7 +77,7 @@ def is_safe_value(value: str) -> bool:
     return False
 
 
-def extract_potential_usernames_from_html(content: str) -> Set[str]:
+def extract_potential_usernames_from_html(content: str) -> set[str]:
     """Extract potential usernames from HTML content."""
     potential = set()
 
@@ -102,7 +102,7 @@ def extract_potential_usernames_from_html(content: str) -> Set[str]:
     return potential
 
 
-def extract_potential_usernames_from_json(content: str) -> Set[str]:
+def extract_potential_usernames_from_json(content: str) -> set[str]:
     """Extract potential usernames from JSON content."""
     potential = set()
 
@@ -133,7 +133,7 @@ def extract_potential_usernames_from_json(content: str) -> Set[str]:
     return potential
 
 
-def check_fixture_filenames(mapping: Optional[Dict[str, Dict[str, str]]] = None) -> List[str]:
+def check_fixture_filenames(mapping: dict[str, dict[str, str]] | None = None) -> list[str]:
     """Check if any fixture filenames contain real usernames."""
     issues = []
 
@@ -174,8 +174,8 @@ def check_fixture_filenames(mapping: Optional[Dict[str, Dict[str, str]]] = None)
 
 
 def scan_fixtures(
-    mapping: Optional[Dict[str, Dict[str, str]]] = None, verbose: bool = False
-) -> Tuple[List[str], List[str]]:
+    mapping: dict[str, dict[str, str]] | None = None, verbose: bool = False
+) -> tuple[list[str], list[str]]:
     """Scan all fixtures for potential PII.
 
     Returns:

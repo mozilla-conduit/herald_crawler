@@ -1,6 +1,7 @@
 """Tests for StmoGitHubMapper."""
+from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -21,7 +22,7 @@ def staff_row(
     github_id: Any = None,
     bugzilla_email: Any = None,
     bugzilla_id: Any = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Build one row as returned by the staff members query."""
     return {
         "email": email,

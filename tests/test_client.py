@@ -234,9 +234,10 @@ class TestHeraldClientFetch:
 
         client = HeraldClient(base_url="https://phabricator.example.com")
 
-        with patch("herald_scraper.rate_limit.time.sleep") as sleep:
-            with pytest.raises(requests.HTTPError):
-                client.fetch_page("/H420")
+        with patch("herald_scraper.rate_limit.time.sleep") as sleep, pytest.raises(
+            requests.HTTPError
+        ):
+            client.fetch_page("/H420")
 
         assert len(responses.calls) == 1
         sleep.assert_not_called()

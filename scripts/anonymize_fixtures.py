@@ -24,6 +24,7 @@ Usage:
     # Save mapping file for use with rewrite_git_history.py
     python scripts/anonymize_fixtures.py --save-mapping anonymization_mapping.json
 """
+from __future__ import annotations
 
 import argparse
 import hashlib
@@ -31,7 +32,6 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Dict, Set, Tuple
 
 FIXTURES_DIR = Path(__file__).parent.parent / "tests" / "fixtures"
 
@@ -59,10 +59,10 @@ class Anonymizer:
 
     def __init__(self) -> None:
         # Track what we've anonymized (for reporting, not for reversal)
-        self.username_map: Dict[str, str] = {}
-        self.github_id_map: Dict[str, str] = {}
-        self.github_username_map: Dict[str, str] = {}
-        self.realname_map: Dict[str, str] = {}
+        self.username_map: dict[str, str] = {}
+        self.github_id_map: dict[str, str] = {}
+        self.github_username_map: dict[str, str] = {}
+        self.realname_map: dict[str, str] = {}
 
     def get_fake_username(self, real_username: str) -> str:
         """Get a hashed username for a real username."""
@@ -88,7 +88,7 @@ class Anonymizer:
             self.realname_map[real_name] = hash_value(real_name, "REALNAME-")
         return self.realname_map[real_name]
 
-    def get_mapping(self) -> Dict[str, Dict[str, str]]:
+    def get_mapping(self) -> dict[str, dict[str, str]]:
         """Get the complete anonymization mapping (for debugging only)."""
         return {
             "usernames": self.username_map,
@@ -103,7 +103,7 @@ def is_already_anonymized(value: str) -> bool:
     return value.startswith(("USER-", "GHID-", "GHUSER-", "REALNAME-"))
 
 
-def extract_usernames_from_html(content: str) -> Set[str]:
+def extract_usernames_from_html(content: str) -> set[str]:
     """Extract usernames from HTML content."""
     usernames = set()
 
@@ -123,11 +123,14 @@ def extract_usernames_from_html(content: str) -> Set[str]:
     for match in re.finditer(r">([a-zA-Z0-9_-]+)</a>", content):
         username = match.group(1)
         # Filter out common non-username links and already anonymized
-        if not username.startswith(("H", "PHID-", "tag-")) and len(username) > 1:
-            if not is_already_anonymized(username):
-                # Only if it appears in a /p/ link context
-                if f"/p/{username}" in content:
-                    usernames.add(username)
+        # Only if it appears in a /p/ link context
+        if (
+            not username.startswith(("H", "PHID-", "tag-"))
+            and len(username) > 1
+            and not is_already_anonymized(username)
+            and f"/p/{username}" in content
+        ):
+            usernames.add(username)
 
     # Pattern: title="username (Real Name)" - extract username from title attributes
     # Use [^"]+ to match everything until the closing quote (handles nested parens)
@@ -140,10 +143,13 @@ def extract_usernames_from_html(content: str) -> Set[str]:
     for match in re.finditer(r'title="([a-zA-Z0-9_-]+)"', content):
         username = match.group(1)
         # Filter out non-usernames
-        if len(username) > 1 and not is_already_anonymized(username):
-            # Only if it looks like a username (appears in /p/ context or title with parens)
-            if f"/p/{username}" in content or f'title="{username} (' in content:
-                usernames.add(username)
+        # Only if it looks like a username (appears in /p/ context or title with parens)
+        if (
+            len(username) > 1
+            and not is_already_anonymized(username)
+            and (f"/p/{username}" in content or f'title="{username} (' in content)
+        ):
+            usernames.add(username)
 
     # Pattern: >username (Real Name)</a> - username with real name in link text
     # Use [^<]+ to match everything until the closing tag (handles nested parens)
@@ -157,7 +163,7 @@ def extract_usernames_from_html(content: str) -> Set[str]:
 
 def extract_usernames_from_json(
     content: str, filename: str
-) -> Tuple[Set[str], Set[str], Set[str], Set[str]]:
+) -> tuple[set[str], set[str], set[str], set[str]]:
     """Extract usernames, GitHub IDs, GitHub usernames, and real names from JSON content."""
     usernames = set()
     github_ids = set()
@@ -214,9 +220,12 @@ def extract_usernames_from_json(
         for suffix in ("_graphql", "_rest"):
             if stem.endswith(suffix):
                 username = stem[: -len(suffix)]
-                if username and not username.startswith("nonexistent"):
-                    if not is_already_anonymized(username):
-                        usernames.add(username)
+                if (
+                    username
+                    and not username.startswith("nonexistent")
+                    and not is_already_anonymized(username)
+                ):
+                    usernames.add(username)
                 break
 
         # Also check search_ prefix in filename (people-directory search fixtures)
@@ -270,7 +279,7 @@ def anonymize_html(content: str, anonymizer: Anonymizer) -> str:
     return result
 
 
-def extract_usernames_from_markdown(content: str) -> Set[str]:
+def extract_usernames_from_markdown(content: str) -> set[str]:
     """Extract usernames from Markdown content."""
     usernames = set()
 
@@ -505,9 +514,8 @@ def process_fixtures(dry_run: bool = True, verbose: bool = True, force: bool = F
         if new_path != filepath:
             files_to_rename.append((filepath, new_path))
 
-    if verbose:
-        if modified_count == 0:
-            print("  No files needed content modification")
+    if verbose and modified_count == 0:
+        print("  No files needed content modification")
 
     # Third pass: rename files (after content is modified)
     if verbose:

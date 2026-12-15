@@ -348,8 +348,8 @@ def main() -> int:
     except KeyboardInterrupt:
         logger.info("Interrupted by user")
         return 130
-    except Exception as e:
-        logger.exception(f"Unexpected error: {e}")
+    except Exception:
+        logger.exception("Unexpected error")
         return 1
 
 

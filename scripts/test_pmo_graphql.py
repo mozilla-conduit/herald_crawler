@@ -212,7 +212,7 @@ def main():
         print(f"HTTP Error: {e}")
         print(f"Response: {e.response.text if e.response else 'N/A'}")
         sys.exit(1)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - top-level CLI handler; report and exit non-zero
         print(f"Error: {e}")
         sys.exit(1)
 

@@ -136,7 +136,7 @@ class TestExtractFromFixtures:
 
         # Test each fixture
         found_valid = False
-        for username, data in rest_fixtures.items():
+        for data in rest_fixtures.values():
             github_username = extract_github_username(data)
             if github_username is not None:
                 # GitHub usernames should be anonymized with GHUSER- prefix

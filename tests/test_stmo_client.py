@@ -1,6 +1,7 @@
 """Tests for the STMO (Redash) client."""
+from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -24,7 +25,7 @@ from herald_scraper.stmo_client import (
 def make_response(
     status_code: int = 200,
     json_body: Any = None,
-    headers: Optional[Dict[str, str]] = None,
+    headers: dict[str, str] | None = None,
 ) -> MagicMock:
     """Build a mock requests.Response returning json_body."""
     response = MagicMock(spec=requests.Response)
@@ -37,12 +38,12 @@ def make_response(
     return response
 
 
-def job(status: int, **fields: Any) -> Dict[str, Any]:
+def job(status: int, **fields: Any) -> dict[str, Any]:
     """Build a Redash job payload."""
     return {"job": {"id": "job-1", "status": status, **fields}}
 
 
-def query_result(columns: List[str], rows: List[Any]) -> Dict[str, Any]:
+def query_result(columns: list[str], rows: list[Any]) -> dict[str, Any]:
     """Build a Redash query_result payload."""
     return {
         "query_result": {
@@ -390,9 +391,8 @@ class TestStmoClientRateLimit:
         with patch.object(client._session, "post") as post:
             post.return_value = make_response(status_code=429, headers={"retry-after": "1"})
 
-            with patch("herald_scraper.rate_limit.time.sleep"):
-                with pytest.raises(RateLimitError):
-                    client.run_query("SELECT 1")
+            with patch("herald_scraper.rate_limit.time.sleep"), pytest.raises(RateLimitError):
+                client.run_query("SELECT 1")
 
         assert post.call_count == MAX_RATE_LIMIT_RETRIES + 1
 

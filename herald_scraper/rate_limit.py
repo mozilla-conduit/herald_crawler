@@ -9,10 +9,11 @@ Those rules are the strictest of the services we talk to (and GitHub's limits
 reach us directly through PMO's ``/whoami/github/`` proxy), so we apply the
 same handling everywhere rather than one policy per host.
 """
+from __future__ import annotations
 
 import logging
 import time
-from typing import Callable, Optional, TypeVar
+from typing import Callable, TypeVar
 
 import requests
 
@@ -36,7 +37,7 @@ DEFAULT_RATE_LIMIT_WAIT = 60.0
 MAX_RATE_LIMIT_RETRIES = 4
 
 
-def rate_limit_wait_seconds(response: requests.Response) -> Optional[float]:
+def rate_limit_wait_seconds(response: requests.Response) -> float | None:
     """How long to wait before retrying a rate-limited response.
 
     Implements the documented order of precedence:
@@ -125,7 +126,7 @@ def retry_on_rate_limit(what: str, call: Callable[[], T]) -> T:
     raise AssertionError("unreachable")  # pragma: no cover
 
 
-def _parse_seconds(value: Optional[str]) -> Optional[float]:
+def _parse_seconds(value: str | None) -> float | None:
     """Parse a numeric header value, or None if absent or not a number.
 
     GitHub sends ``retry-after`` as an integer number of seconds rather than
@@ -149,5 +150,5 @@ def _mentions_rate_limit(response: requests.Response) -> bool:
     """
     try:
         return "rate limit" in response.text.lower()
-    except Exception:  # pragma: no cover - defensive, body may not decode
+    except Exception:  # noqa: BLE001 -- defensive, body may not decode  # pragma: no cover
         return False

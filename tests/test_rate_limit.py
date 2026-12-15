@@ -3,8 +3,8 @@
 The rules under test come from GitHub's REST API documentation:
 https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
 """
+from __future__ import annotations
 
-from typing import Dict, Optional
 from unittest.mock import patch
 
 import pytest
@@ -22,7 +22,7 @@ from herald_scraper.rate_limit import (
 
 
 def response(
-    status_code: int, headers: Optional[Dict[str, str]] = None, body: str = ""
+    status_code: int, headers: dict[str, str] | None = None, body: str = ""
 ) -> requests.Response:
     """Build a real Response so header lookups are case-insensitive."""
     r = requests.Response()
@@ -170,9 +170,8 @@ class TestRetryOnRateLimit:
             calls.append(1)
             raise RateLimitError("limited", retry_after=1.0)
 
-        with patch("herald_scraper.rate_limit.time.sleep") as sleep:
-            with pytest.raises(RateLimitError):
-                retry_on_rate_limit("working", call)
+        with patch("herald_scraper.rate_limit.time.sleep") as sleep, pytest.raises(RateLimitError):
+            retry_on_rate_limit("working", call)
 
         assert len(calls) == MAX_RATE_LIMIT_RETRIES + 1
         assert sleep.call_count == MAX_RATE_LIMIT_RETRIES

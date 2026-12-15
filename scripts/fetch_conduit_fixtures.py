@@ -23,6 +23,7 @@ To get your API token:
     3. Generate a new token
     4. export PHABRICATOR_CONDUIT_TOKEN='api-xxxxx'
 """
+from __future__ import annotations
 
 import argparse
 import json
@@ -30,7 +31,7 @@ import os
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import requests
 
@@ -46,7 +47,7 @@ class ConduitFetcher:
         self.base_url = PHABRICATOR_INSTANCE
         self.api_token = api_token
         self.delay = delay
-        self._last_request_time: Optional[float] = None
+        self._last_request_time: float | None = None
 
         self.session.headers["User-Agent"] = "Herald-Scraper/0.1.0 (test fixture collection)"
         print("Using API token authentication")
@@ -59,7 +60,7 @@ class ConduitFetcher:
                 time.sleep(self.delay - elapsed)
         self._last_request_time = time.time()
 
-    def call_method(self, method: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def call_method(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         """
         Call a Conduit API method.
 
@@ -79,7 +80,7 @@ class ConduitFetcher:
 
         # Conduit API expects params as JSON-encoded values with specific key format
         # Use the params.__json__ format which Phabricator accepts
-        data: Dict[str, Any] = {"api.token": self.api_token}
+        data: dict[str, Any] = {"api.token": self.api_token}
 
         if params:
             # Flatten nested params using Phabricator's expected format
@@ -89,17 +90,17 @@ class ConduitFetcher:
         response = self.session.post(url, data=data)
         response.raise_for_status()
 
-        result: Dict[str, Any] = response.json()
+        result: dict[str, Any] = response.json()
 
         # Check for API errors
         if result.get("error_code"):
-            raise Exception(
+            raise RuntimeError(
                 f"Conduit error: {result.get('error_info')} (code: {result.get('error_code')})"
             )
 
         return result
 
-    def _flatten_params(self, params: Any, data: Dict[str, str], prefix: str) -> None:
+    def _flatten_params(self, params: Any, data: dict[str, str], prefix: str) -> None:
         """
         Flatten nested parameters into Phabricator's expected format.
 
@@ -122,10 +123,10 @@ class ConduitFetcher:
 
     def project_search(
         self,
-        slugs: Optional[List[str]] = None,
-        phids: Optional[List[str]] = None,
-        attachments: Optional[Dict[str, bool]] = None,
-    ) -> Dict[str, Any]:
+        slugs: list[str] | None = None,
+        phids: list[str] | None = None,
+        attachments: dict[str, bool] | None = None,
+    ) -> dict[str, Any]:
         """
         Search for projects by slug or PHID.
 
@@ -137,9 +138,9 @@ class ConduitFetcher:
         Returns:
             Full API response
         """
-        params: Dict[str, Any] = {}
+        params: dict[str, Any] = {}
 
-        constraints: Dict[str, Any] = {}
+        constraints: dict[str, Any] = {}
         if slugs:
             constraints["slugs"] = slugs
         if phids:
@@ -155,9 +156,9 @@ class ConduitFetcher:
 
     def user_search(
         self,
-        phids: Optional[List[str]] = None,
-        usernames: Optional[List[str]] = None,
-    ) -> Dict[str, Any]:
+        phids: list[str] | None = None,
+        usernames: list[str] | None = None,
+    ) -> dict[str, Any]:
         """
         Search for users by PHID or username.
 
@@ -168,9 +169,9 @@ class ConduitFetcher:
         Returns:
             Full API response
         """
-        params: Dict[str, Any] = {}
+        params: dict[str, Any] = {}
 
-        constraints: Dict[str, Any] = {}
+        constraints: dict[str, Any] = {}
         if phids:
             constraints["phids"] = phids
         if usernames:
@@ -182,7 +183,7 @@ class ConduitFetcher:
         return self.call_method("user.search", params)
 
 
-def save_json(data: Dict[str, Any], filepath: Path) -> None:
+def save_json(data: dict[str, Any], filepath: Path) -> None:
     """Save JSON data to a file."""
     filepath.parent.mkdir(parents=True, exist_ok=True)
     with open(filepath, "w") as f:
@@ -190,14 +191,14 @@ def save_json(data: Dict[str, Any], filepath: Path) -> None:
     print(f"Saved: {filepath} ({filepath.stat().st_size} bytes)")
 
 
-def load_rules_output(filepath: Path) -> Dict[str, Any]:
+def load_rules_output(filepath: Path) -> dict[str, Any]:
     """Load existing herald_rules.json output."""
     with open(filepath) as f:
-        data: Dict[str, Any] = json.load(f)
+        data: dict[str, Any] = json.load(f)
         return data
 
 
-def extract_group_slugs_from_rules(rules_data: Dict[str, Any]) -> List[str]:
+def extract_group_slugs_from_rules(rules_data: dict[str, Any]) -> list[str]:
     """Extract group slugs from rules output."""
     slugs = set()
 
@@ -210,7 +211,7 @@ def extract_group_slugs_from_rules(rules_data: Dict[str, Any]) -> List[str]:
     return sorted(slugs)
 
 
-def extract_member_phids_from_response(response: Dict[str, Any]) -> List[str]:
+def extract_member_phids_from_response(response: dict[str, Any]) -> list[str]:
     """Extract member PHIDs from a project.search response."""
     phids = []
     for project in response.get("result", {}).get("data", []):
@@ -223,7 +224,7 @@ def extract_member_phids_from_response(response: Dict[str, Any]) -> List[str]:
 GROUPS_FIXTURES_DIR = Path(__file__).parent.parent / "tests" / "fixtures" / "groups"
 
 
-def extract_slugs_from_fixtures() -> List[str]:
+def extract_slugs_from_fixtures() -> list[str]:
     """Extract project slugs from existing HTML fixture filenames."""
     slugs = []
     for f in GROUPS_FIXTURES_DIR.glob("*.html"):
@@ -298,7 +299,7 @@ def main() -> None:
 
     try:
         # Determine which projects to fetch
-        project_slugs: List[str] = []
+        project_slugs: list[str] = []
 
         if args.from_rules:
             print(f"\n=== Loading groups from {args.from_rules} ===")
@@ -353,7 +354,7 @@ def main() -> None:
         print("\n=== Done! ===")
         print(f"Fixtures saved to: {FIXTURES_DIR}")
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - top-level CLI handler; report and exit non-zero
         print(f"\nERROR: {e}")
         sys.exit(1)
 

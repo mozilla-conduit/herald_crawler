@@ -12,17 +12,17 @@ Usage:
     # Actually update
     python scripts/update_test_assertions.py
 """
+from __future__ import annotations
 
 import argparse
 import re
 import sys
 from pathlib import Path
-from typing import List, Tuple
 
 TESTS_DIR = Path(__file__).parent.parent / "tests"
 
 
-def update_test_people_client(content: str) -> Tuple[str, List[str]]:
+def update_test_people_client(content: str) -> tuple[str, list[str]]:
     """Update test_people_client.py to be PII-independent.
 
     Changes:
@@ -134,7 +134,7 @@ def update_test_people_client(content: str) -> Tuple[str, List[str]]:
     return result, changes
 
 
-def update_test_parsers(content: str) -> Tuple[str, List[str]]:
+def update_test_parsers(content: str) -> tuple[str, list[str]]:
     """Update test_parsers.py to be PII-independent.
 
     Changes:

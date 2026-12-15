@@ -301,7 +301,7 @@ class TestUsernameResolver:
 
         mock_people_client.resolve_github.side_effect = mock_resolve
 
-        github_users, unresolved, hit_max = resolver.resolve_all(rules, {}, max_users=2)
+        github_users, _unresolved, hit_max = resolver.resolve_all(rules, {}, max_users=2)
 
         # Should only resolve 2 users
         assert len(github_users) == 2

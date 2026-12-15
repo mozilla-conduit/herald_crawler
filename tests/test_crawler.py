@@ -1,8 +1,8 @@
 """Tests for HeraldCrawler."""
+from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import List, Optional
 from unittest.mock import Mock
 
 from herald_scraper.client import HeraldClient
@@ -341,7 +341,7 @@ class TestExtractRulesWithFailures:
     """Tests for which rules extract_rules_with_failures keeps vs. drops (bug 2104336)."""
 
     @staticmethod
-    def _rule(rule_id: str, status: str, actions: List[Action]) -> Rule:
+    def _rule(rule_id: str, status: str, actions: list[Action]) -> Rule:
         return Rule(
             id=rule_id,
             name=f"Rule {rule_id}",
@@ -451,7 +451,7 @@ class TestWarnOnDanglingHeraldRuleReferences:
     """Tests for the non-fatal warning when a herald-rule condition's target is absent."""
 
     @staticmethod
-    def _rule(rule_id: str, conditions: Optional[List[Condition]] = None) -> Rule:
+    def _rule(rule_id: str, conditions: list[Condition] | None = None) -> Rule:
         return Rule(
             id=rule_id,
             name=f"Rule {rule_id}",
@@ -569,7 +569,7 @@ class TestExtractAllRules:
         mock_client.fetch_page.return_value = last_page_html
         mock_client.fetch_rule.side_effect = [rule_h420_html, rule_h422_html]
 
-        progress_calls: List[tuple] = []
+        progress_calls: list[tuple] = []
 
         def progress_callback(current: int, total: int, message: str) -> None:
             progress_calls.append((current, total, message))

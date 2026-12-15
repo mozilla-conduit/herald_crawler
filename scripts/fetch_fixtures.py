@@ -26,13 +26,13 @@ Usage:
     # Combine options
     python scripts/fetch_fixtures.py --rules H417 H420 --projects firefox-reviewers
 """
+from __future__ import annotations
 
 import argparse
 import os
 import sys
 import time
 from pathlib import Path
-from typing import List
 
 import requests
 from bs4 import BeautifulSoup
@@ -65,7 +65,7 @@ class PhabricatorFetcher:
 
         # Check if we got a login page instead
         if "Log In" in content and "/auth/login/" in content:
-            raise Exception("Authentication failed - got login page")
+            raise RuntimeError("Authentication failed - got login page")
 
         return content
 
@@ -119,7 +119,7 @@ class PhabricatorFetcher:
                 return match.group(1)
         raise ValueError("Could not extract project ID from page")
 
-    def extract_rule_ids_from_listing(self, html: str) -> List[str]:
+    def extract_rule_ids_from_listing(self, html: str) -> list[str]:
         """Extract Herald rule IDs from the listing page."""
         soup = BeautifulSoup(html, "lxml")
         rule_ids = set()
@@ -237,7 +237,7 @@ def main():
                 rule_html = fetcher.fetch_rule(rule_id)
                 save_file(rule_html, FIXTURES_DIR / "rules" / f"rule_{rule_id}.html")
                 time.sleep(args.delay)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - keep fetching the rest of the rule list
                 print(f"ERROR fetching {rule_id}: {e}")
                 continue
 
@@ -262,10 +262,10 @@ def main():
                             members_html, FIXTURES_DIR / "groups" / f"{project_slug}-members.html"
                         )
                         time.sleep(args.delay)
-                    except Exception as e:
+                    except Exception as e:  # noqa: BLE001 - members page is best-effort
                         print(f"  WARNING: Could not fetch members page for {project_slug}: {e}")
 
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001 - keep fetching the rest of the project list
                     print(f"ERROR fetching project {project_slug}: {e}")
                     continue
 
@@ -291,7 +291,7 @@ def main():
                     members_html = fetcher.fetch_project_members(project_id)
                     save_file(members_html, members_file)
                     time.sleep(args.delay)
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001 - keep fetching the rest of the projects
                     print(f"  ERROR: Could not fetch members for {project_slug}: {e}")
 
         print("\n=== Done! ===")
@@ -301,7 +301,7 @@ def main():
         if args.projects:
             print(f"  - Projects fetched: {len(args.projects)}")
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - top-level CLI handler; report and exit non-zero
         print(f"\nERROR: {e}")
         sys.exit(1)
 
