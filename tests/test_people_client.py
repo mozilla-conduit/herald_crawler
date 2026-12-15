@@ -112,9 +112,9 @@ class TestExtractFromFixtures:
                 # Real users should have a GitHub ID (anonymized with GHID- prefix)
                 github_id = extract_github_id(data)
                 if github_id is not None:
-                    assert github_id.startswith(
-                        "GHID-"
-                    ), f"GitHub ID should have GHID- prefix: {github_id}"
+                    assert github_id.startswith("GHID-"), (
+                        f"GitHub ID should have GHID- prefix: {github_id}"
+                    )
                     found_valid = True
 
         assert found_valid, "At least one fixture should have a valid GitHub ID"
@@ -136,14 +136,14 @@ class TestExtractFromFixtures:
 
         # Test each fixture
         found_valid = False
-        for username, data in rest_fixtures.items():
+        for data in rest_fixtures.values():
             github_username = extract_github_username(data)
             if github_username is not None:
                 # GitHub usernames should be anonymized with GHUSER- prefix
                 assert isinstance(github_username, str)
-                assert github_username.startswith(
-                    "GHUSER-"
-                ), f"GitHub username should have GHUSER- prefix: {github_username}"
+                assert github_username.startswith("GHUSER-"), (
+                    f"GitHub username should have GHUSER- prefix: {github_username}"
+                )
                 found_valid = True
 
         assert found_valid, "At least one fixture should have a valid GitHub username"
@@ -235,9 +235,7 @@ class TestPeopleDirectoryClient:
         client._session = MagicMock()
 
         hit = MagicMock()
-        hit.json.return_value = {
-            "data": {"profile": {"identities": {"githubIdV3": None}}}
-        }
+        hit.json.return_value = {"data": {"profile": {"identities": {"githubIdV3": None}}}}
         client._session.post.return_value = hit
 
         result = client.resolve_github("no_gh_user")
@@ -259,11 +257,7 @@ class TestPeopleDirectoryClient:
         }
         mismatch = MagicMock()
         mismatch.json.return_value = {
-            "data": {
-                "profile": {
-                    "identities": {"bugzillaMozillaOrgId": {"value": "11"}}
-                }
-            }
+            "data": {"profile": {"identities": {"bugzillaMozillaOrgId": {"value": "11"}}}}
         }
         client._session.post.side_effect = [hit, mismatch]
 
@@ -369,9 +363,7 @@ class TestPeopleDirectoryClient:
             rest_response,
         ]
 
-        result = client.resolve_github(
-            "alias", expected_real_name="Test User"
-        )
+        result = client.resolve_github("alias", expected_real_name="Test User")
 
         assert result.username == "ghuser"
         assert result.user_id == 12345
@@ -410,11 +402,7 @@ class TestExtractBugzillaId:
 
     def test_extract_bugzilla_id_success(self):
         response = {
-            "data": {
-                "profile": {
-                    "identities": {"bugzillaMozillaOrgId": {"value": "91159"}}
-                }
-            }
+            "data": {"profile": {"identities": {"bugzillaMozillaOrgId": {"value": "91159"}}}}
         }
         assert extract_bugzilla_id(response) == "91159"
 
@@ -432,9 +420,7 @@ class TestExtractBugzillaId:
         assert extract_bugzilla_id(response) is None
 
     def test_extract_bugzilla_id_null_value(self):
-        response = {
-            "data": {"profile": {"identities": {"bugzillaMozillaOrgId": None}}}
-        }
+        response = {"data": {"profile": {"identities": {"bugzillaMozillaOrgId": None}}}}
         assert extract_bugzilla_id(response) is None
 
 
@@ -442,19 +428,11 @@ class TestFindUsernameByEmailLocalPart:
     """Tests for find_username_by_email_local_part helper."""
 
     def test_matches_local_part(self):
-        response = {
-            "dinos": [
-                {"username": "canon_loc", "primaryEmail": "alias_loc@mozilla.com"}
-            ]
-        }
+        response = {"dinos": [{"username": "canon_loc", "primaryEmail": "alias_loc@mozilla.com"}]}
         assert find_username_by_email_local_part(response, "alias_loc") == "canon_loc"
 
     def test_case_insensitive(self):
-        response = {
-            "dinos": [
-                {"username": "canon_loc", "primaryEmail": "ALIAS_LOC@mozilla.com"}
-            ]
-        }
+        response = {"dinos": [{"username": "canon_loc", "primaryEmail": "ALIAS_LOC@mozilla.com"}]}
         assert find_username_by_email_local_part(response, "alias_loc") == "canon_loc"
         assert find_username_by_email_local_part(response, "ALIAS_LOC") == "canon_loc"
 
@@ -469,11 +447,7 @@ class TestFindUsernameByEmailLocalPart:
         assert find_username_by_email_local_part(response, "alias_loc") == "canon_loc"
 
     def test_returns_none_when_no_match(self):
-        response = {
-            "dinos": [
-                {"username": "other", "primaryEmail": "other@mozilla.com"}
-            ]
-        }
+        response = {"dinos": [{"username": "other", "primaryEmail": "other@mozilla.com"}]}
         assert find_username_by_email_local_part(response, "alias_loc") is None
 
     def test_skips_dinos_without_email(self):
@@ -496,19 +470,11 @@ class TestFindUsernameByRealName:
     """Tests for find_username_by_real_name helper."""
 
     def test_matches_firstname_lastname_concatenation(self):
-        response = {
-            "dinos": [
-                {"username": "xyz_user", "firstName": "Xyz", "lastName": "Abc"}
-            ]
-        }
+        response = {"dinos": [{"username": "xyz_user", "firstName": "Xyz", "lastName": "Abc"}]}
         assert find_username_by_real_name(response, "Xyz Abc") == "xyz_user"
 
     def test_case_insensitive(self):
-        response = {
-            "dinos": [
-                {"username": "xyz_user", "firstName": "xyz", "lastName": "ABC"}
-            ]
-        }
+        response = {"dinos": [{"username": "xyz_user", "firstName": "xyz", "lastName": "ABC"}]}
         assert find_username_by_real_name(response, "Xyz Abc") == "xyz_user"
 
     def test_picks_matching_dino_out_of_many(self):
@@ -522,11 +488,7 @@ class TestFindUsernameByRealName:
         assert find_username_by_real_name(response, "Xyz Abc") == "xyz_user"
 
     def test_returns_none_when_no_match(self):
-        response = {
-            "dinos": [
-                {"username": "other", "firstName": "Someone", "lastName": "Else"}
-            ]
-        }
+        response = {"dinos": [{"username": "other", "firstName": "Someone", "lastName": "Else"}]}
         assert find_username_by_real_name(response, "Xyz Abc") is None
 
     def test_handles_missing_name_fields(self):
@@ -540,37 +502,21 @@ class TestFindUsernameByRealName:
         assert find_username_by_real_name(response, "Xyz Abc") == "xyz_user"
 
     def test_collapses_whitespace(self):
-        response = {
-            "dinos": [
-                {"username": "xyz_user", "firstName": "Xyz", "lastName": "Abc"}
-            ]
-        }
+        response = {"dinos": [{"username": "xyz_user", "firstName": "Xyz", "lastName": "Abc"}]}
         assert find_username_by_real_name(response, "  Xyz   Abc  ") == "xyz_user"
 
     def test_empty_real_name_returns_none(self):
-        response = {
-            "dinos": [
-                {"username": "xyz_user", "firstName": "Xyz", "lastName": "Abc"}
-            ]
-        }
+        response = {"dinos": [{"username": "xyz_user", "firstName": "Xyz", "lastName": "Abc"}]}
         assert find_username_by_real_name(response, "") is None
         assert find_username_by_real_name(response, "   ") is None
 
     def test_accent_folding_phab_unaccented_vs_pmo_accented(self):
         """Phab nickname/realName often lacks accents that PMO carries."""
-        response = {
-            "dinos": [
-                {"username": "tuser", "firstName": "Tést", "lastName": "Üser"}
-            ]
-        }
+        response = {"dinos": [{"username": "tuser", "firstName": "Tést", "lastName": "Üser"}]}
         assert find_username_by_real_name(response, "Test User") == "tuser"
 
     def test_accent_folding_pmo_unaccented_vs_phab_accented(self):
-        response = {
-            "dinos": [
-                {"username": "tuser", "firstName": "Test", "lastName": "User"}
-            ]
-        }
+        response = {"dinos": [{"username": "tuser", "firstName": "Test", "lastName": "User"}]}
         assert find_username_by_real_name(response, "Tést Üser") == "tuser"
 
     def test_firstname_only_match_when_target_is_single_token(self):
@@ -626,14 +572,11 @@ class TestFindUsernameByRealName:
     def test_accent_folding_nfd_vs_nfc(self):
         """Same visible string in different Unicode normalizations still matches."""
         import unicodedata
+
         nfc = unicodedata.normalize("NFC", "Tést Üser")
         nfd = unicodedata.normalize("NFD", "Tést Üser")
         assert nfc != nfd  # sanity: the two forms are distinct byte sequences
-        response = {
-            "dinos": [
-                {"username": "tuser", "firstName": "Tést", "lastName": "Üser"}
-            ]
-        }
+        response = {"dinos": [{"username": "tuser", "firstName": "Tést", "lastName": "Üser"}]}
         assert find_username_by_real_name(response, nfd) == "tuser"
         assert find_username_by_real_name(response, nfc) == "tuser"
 
@@ -738,11 +681,7 @@ class TestSearchSimpleFixture:
         # BMO id probe on the divergent candidate hits.
         candidate_bmo = MagicMock()
         candidate_bmo.json.return_value = {
-            "data": {
-                "profile": {
-                    "identities": {"bugzillaMozillaOrgId": {"value": "91159"}}
-                }
-            }
+            "data": {"profile": {"identities": {"bugzillaMozillaOrgId": {"value": "91159"}}}}
         }
         # Retry GraphQL with canonical PMO username succeeds.
         retry = MagicMock()
@@ -752,11 +691,7 @@ class TestSearchSimpleFixture:
         # Final verification query (again bmo id on canonical name).
         verify = MagicMock()
         verify.json.return_value = {
-            "data": {
-                "profile": {
-                    "identities": {"bugzillaMozillaOrgId": {"value": "91159"}}
-                }
-            }
+            "data": {"profile": {"identities": {"bugzillaMozillaOrgId": {"value": "91159"}}}}
         }
         client._session.post.side_effect = [miss, candidate_bmo, retry, verify]
 
@@ -794,19 +729,11 @@ class TestSearchSimpleFixture:
         miss.json.return_value = {"data": None, "errors": []}
         wrong_bmo_1 = MagicMock()
         wrong_bmo_1.json.return_value = {
-            "data": {
-                "profile": {
-                    "identities": {"bugzillaMozillaOrgId": {"value": "00000001"}}
-                }
-            }
+            "data": {"profile": {"identities": {"bugzillaMozillaOrgId": {"value": "00000001"}}}}
         }
         wrong_bmo_2 = MagicMock()
         wrong_bmo_2.json.return_value = {
-            "data": {
-                "profile": {
-                    "identities": {"bugzillaMozillaOrgId": {"value": "00000002"}}
-                }
-            }
+            "data": {"profile": {"identities": {"bugzillaMozillaOrgId": {"value": "00000002"}}}}
         }
         client._session.post.side_effect = [miss, wrong_bmo_1, wrong_bmo_2]
 
@@ -854,7 +781,12 @@ class TestSearchSimpleFixture:
             "data": {"profile": {"identities": {"bugzillaMozillaOrgId": None}}}
         }
         client._session.post.side_effect = [
-            miss, null_bmo_1, null_bmo_2, null_bmo_3, retry, verify,
+            miss,
+            null_bmo_1,
+            null_bmo_2,
+            null_bmo_3,
+            retry,
+            verify,
         ]
 
         search = MagicMock()
@@ -920,9 +852,7 @@ class TestSearchSimpleFixture:
         # Retry get_github_id on the canonical username (canon_loc) hits the
         # profile but with no github id.
         retry = MagicMock()
-        retry.json.return_value = {
-            "data": {"profile": {"identities": {"githubIdV3": None}}}
-        }
+        retry.json.return_value = {"data": {"profile": {"identities": {"githubIdV3": None}}}}
         client._session.post.side_effect = [miss, null_bmo, retry]
 
         search = MagicMock()
@@ -1096,9 +1026,7 @@ class TestSearchSimpleFixture:
         """Full flow: initial GraphQL miss -> simple search -> retry GraphQL with canonical case."""
         canonical = search_response["dinos"][0]["username"]
         query = canonical.lower()
-        assert query != canonical, (
-            "fixture username must be mixed-case to exercise the fallback"
-        )
+        assert query != canonical, "fixture username must be mixed-case to exercise the fallback"
 
         client = PeopleDirectoryClient(cookie="test-cookie")
         client._session = MagicMock()

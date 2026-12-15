@@ -236,9 +236,7 @@ class TestUsernameResolver:
 
         mock_people_client.resolve_github.side_effect = mock_resolve
 
-        github_users, unresolved, hit_max = resolver.resolve_all(
-            sample_rules, sample_groups
-        )
+        github_users, unresolved, hit_max = resolver.resolve_all(sample_rules, sample_groups)
 
         # Should resolve users from both rules and groups
         assert len(github_users) > 0
@@ -260,9 +258,7 @@ class TestUsernameResolver:
 
         mock_people_client.resolve_github.side_effect = mock_resolve
 
-        github_users, unresolved, hit_max = resolver.resolve_all(
-            sample_rules, sample_groups
-        )
+        github_users, unresolved, hit_max = resolver.resolve_all(sample_rules, sample_groups)
 
         # Only alice should be resolved
         assert "alice" in github_users
@@ -305,7 +301,7 @@ class TestUsernameResolver:
 
         mock_people_client.resolve_github.side_effect = mock_resolve
 
-        github_users, unresolved, hit_max = resolver.resolve_all(rules, {}, max_users=2)
+        github_users, _unresolved, hit_max = resolver.resolve_all(rules, {}, max_users=2)
 
         # Should only resolve 2 users
         assert len(github_users) == 2
@@ -365,9 +361,7 @@ class TestUsernameResolverBMOVerification:
         ]
         conduit.bugzilla_account_search.return_value = [{"id": bmo_id, "phid": phid}]
 
-    def test_passes_phab_info_to_people_client(
-        self, mock_people_client, mock_conduit_client
-    ):
+    def test_passes_phab_info_to_people_client(self, mock_people_client, mock_conduit_client):
         from herald_scraper.people_client import GitHubResolution
 
         self._setup_conduit_happy_path(
@@ -387,9 +381,7 @@ class TestUsernameResolverBMOVerification:
             expected_real_name="Alice Example",
         )
         mock_conduit_client.user_search.assert_called_once_with(usernames=["alice"])
-        mock_conduit_client.bugzilla_account_search.assert_called_once_with(
-            phids=["PHID-USER-x"]
-        )
+        mock_conduit_client.bugzilla_account_search.assert_called_once_with(phids=["PHID-USER-x"])
 
     def test_no_conduit_client_skips_verification(self, mock_people_client):
         from herald_scraper.people_client import GitHubResolution
@@ -405,9 +397,7 @@ class TestUsernameResolverBMOVerification:
             "alice", expected_bmo_id=None, expected_real_name=None
         )
 
-    def test_user_not_in_phab_leaves_everything_none(
-        self, mock_people_client, mock_conduit_client
-    ):
+    def test_user_not_in_phab_leaves_everything_none(self, mock_people_client, mock_conduit_client):
         """Missing Phab user means no BMO id / real name to verify against."""
         from herald_scraper.people_client import GitHubResolution
 
@@ -585,9 +575,7 @@ class TestUsernameResolverWithoutPeopleClient:
             None, manual_mapping={"mappeduser": GitHubUser(username="mapped-gh", user_id=1)}
         )
 
-        resolved, unresolved, hit_max = resolver.resolve_all(
-            [self._rule("mappeduser")], {}
-        )
+        resolved, unresolved, hit_max = resolver.resolve_all([self._rule("mappeduser")], {})
 
         assert resolved["mappeduser"].username == "mapped-gh"
         assert unresolved == []
@@ -596,9 +584,7 @@ class TestUsernameResolverWithoutPeopleClient:
     def test_unmapped_users_are_reported_not_dropped(self):
         resolver = UsernameResolver(None)
 
-        resolved, unresolved, _ = resolver.resolve_all(
-            [self._rule("ruleauthor", "someuser")], {}
-        )
+        resolved, unresolved, _ = resolver.resolve_all([self._rule("ruleauthor", "someuser")], {})
 
         assert resolved == {}
         assert {u.phabricator_username for u in unresolved} == {"ruleauthor", "someuser"}
@@ -680,7 +666,7 @@ class TestUsernameResolverRateLimit:
         assert resolver._unresolved["alice"] == "rate_limited"
 
     def test_rate_limited_user_is_not_confused_with_a_real_failure(self):
-        """"rate_limited" is distinct from the PMO reasons, so a resume retries it."""
+        """ "rate_limited" is distinct from the PMO reasons, so a resume retries it."""
         client = self._client()
         client.resolve_github.side_effect = RateLimitError("limited", retry_after=0.0)
         resolver = self._resolver(client)

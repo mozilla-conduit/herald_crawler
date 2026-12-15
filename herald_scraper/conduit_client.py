@@ -1,7 +1,8 @@
 """Conduit API client for Phabricator."""
+from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 from urllib.parse import urlparse
 
 import requests
@@ -14,7 +15,7 @@ logger = logging.getLogger(__name__)
 class ConduitError(Exception):
     """Raised when a Conduit API call fails."""
 
-    def __init__(self, message: str, error_code: Optional[str] = None) -> None:
+    def __init__(self, message: str, error_code: str | None = None) -> None:
         super().__init__(message)
         self.error_code = error_code
 
@@ -72,7 +73,7 @@ class ConduitClient:
         self._session = requests.Session()
         self._session.headers["User-Agent"] = user_agent
 
-    def _flatten_params(self, params: Any, data: Dict[str, str], prefix: str) -> None:
+    def _flatten_params(self, params: Any, data: dict[str, str], prefix: str) -> None:
         """
         Flatten nested parameters into Phabricator's expected format.
 
@@ -98,7 +99,7 @@ class ConduitClient:
             else:
                 data[prefix] = str(params) if params is not None else ""
 
-    def call_method(self, method: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def call_method(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         """
         Call a Conduit API method.
 
@@ -123,13 +124,13 @@ class ConduitClient:
         )
 
     def _call_method_once(
-        self, method: str, params: Optional[Dict[str, Any]] = None
-    ) -> Dict[str, Any]:
+        self, method: str, params: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         """Make a single attempt at a Conduit API call."""
         url = f"{self.base_url}/api/{method}"
 
         # Build form data with API token and flattened params
-        data: Dict[str, str] = {"api.token": self.api_token}
+        data: dict[str, str] = {"api.token": self.api_token}
         if params:
             self._flatten_params(params, data, "")
 
@@ -138,7 +139,7 @@ class ConduitClient:
         raise_for_rate_limit(response, f"calling Conduit method {method}")
         response.raise_for_status()
 
-        result: Dict[str, Any] = response.json()
+        result: dict[str, Any] = response.json()
 
         # Check for API errors
         if result.get("error_code"):
@@ -147,16 +148,16 @@ class ConduitClient:
                 error_code=result.get("error_code"),
             )
 
-        api_result: Dict[str, Any] = result.get("result", {})
+        api_result: dict[str, Any] = result.get("result", {})
         return api_result
 
     def project_search(
         self,
-        slugs: Optional[List[str]] = None,
-        phids: Optional[List[str]] = None,
-        attachments: Optional[Dict[str, bool]] = None,
+        slugs: list[str] | None = None,
+        phids: list[str] | None = None,
+        attachments: dict[str, bool] | None = None,
         limit: int = 100,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Search for projects by slug or PHID.
 
@@ -181,9 +182,9 @@ class ConduitClient:
         if not slugs and not phids:
             raise ValueError("Either slugs or phids must be provided")
 
-        params: Dict[str, Any] = {"limit": limit}
+        params: dict[str, Any] = {"limit": limit}
 
-        constraints: Dict[str, Any] = {}
+        constraints: dict[str, Any] = {}
         if slugs:
             constraints["slugs"] = slugs
         if phids:
@@ -194,8 +195,8 @@ class ConduitClient:
         if attachments:
             params["attachments"] = attachments
 
-        all_results: List[Dict[str, Any]] = []
-        after_cursor: Optional[str] = None
+        all_results: list[dict[str, Any]] = []
+        after_cursor: str | None = None
 
         while True:
             if after_cursor:
@@ -217,10 +218,10 @@ class ConduitClient:
 
     def user_search(
         self,
-        phids: Optional[List[str]] = None,
-        usernames: Optional[List[str]] = None,
+        phids: list[str] | None = None,
+        usernames: list[str] | None = None,
         limit: int = 100,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Search for users by PHID or username.
 
@@ -243,9 +244,9 @@ class ConduitClient:
         if not phids and not usernames:
             raise ValueError("Either phids or usernames must be provided")
 
-        params: Dict[str, Any] = {"limit": limit}
+        params: dict[str, Any] = {"limit": limit}
 
-        constraints: Dict[str, Any] = {}
+        constraints: dict[str, Any] = {}
         if phids:
             constraints["phids"] = phids
         if usernames:
@@ -253,8 +254,8 @@ class ConduitClient:
 
         params["constraints"] = constraints
 
-        all_results: List[Dict[str, Any]] = []
-        after_cursor: Optional[str] = None
+        all_results: list[dict[str, Any]] = []
+        after_cursor: str | None = None
 
         while True:
             if after_cursor:
@@ -276,9 +277,9 @@ class ConduitClient:
 
     def bugzilla_account_search(
         self,
-        ids: Optional[List[str]] = None,
-        phids: Optional[List[str]] = None,
-    ) -> List[Dict[str, Any]]:
+        ids: list[str] | None = None,
+        phids: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
         """
         Look up Bugzilla accounts linked to Phabricator users.
 
@@ -301,7 +302,7 @@ class ConduitClient:
         if not ids and not phids:
             raise ValueError("Either ids or phids must be provided")
 
-        params: Dict[str, Any] = {}
+        params: dict[str, Any] = {}
         if ids:
             params["ids"] = ids
         if phids:

@@ -6,7 +6,7 @@ import json
 import logging
 import re
 import time
-from typing import Callable, Dict, List, Optional, Set, Tuple
+from typing import Callable
 
 from herald_scraper.conduit_client import ConduitClient
 from herald_scraper.exceptions import RateLimitError
@@ -18,7 +18,7 @@ from herald_scraper.stmo_client import StmoClient
 logger = logging.getLogger(__name__)
 
 
-def extract_group_slugs_from_rules(rules: List[Rule]) -> Set[str]:
+def extract_group_slugs_from_rules(rules: list[Rule]) -> set[str]:
     """
     Extract unique group slugs from rule reviewer actions.
 
@@ -32,19 +32,18 @@ def extract_group_slugs_from_rules(rules: List[Rule]) -> Set[str]:
     Returns:
         Set of unique group slugs
     """
-    group_slugs: Set[str] = set()
+    group_slugs: set[str] = set()
 
     for rule in rules:
         for action in rule.actions:
             if action.reviewers:
                 for reviewer in action.reviewers:
-                    # Use is_group field if available
-                    if reviewer.is_group is True:
+                    # Use is_group field if available; fall back to assuming
+                    # it's a group if no '@' (legacy behavior).
+                    if reviewer.is_group is True or (
+                        reviewer.is_group is None and "@" not in reviewer.target
+                    ):
                         group_slugs.add(reviewer.target)
-                    elif reviewer.is_group is None:
-                        # Fallback: assume it's a group if no '@' (legacy behavior)
-                        if "@" not in reviewer.target:
-                            group_slugs.add(reviewer.target)
                     # is_group == False means it's a user, skip
 
     logger.debug(f"Extracted {len(group_slugs)} unique group slugs from {len(rules)} rules")
@@ -98,11 +97,11 @@ class StmoGroupCollector:
 
         self.client = client
         self.table = table
-        self._groups_by_name: Optional[Dict[str, Group]] = None
-        self._groups_by_slug: Dict[str, Group] = {}
-        self._emails_by_username: Dict[str, str] = {}
+        self._groups_by_name: dict[str, Group] | None = None
+        self._groups_by_slug: dict[str, Group] = {}
+        self._emails_by_username: dict[str, str] = {}
 
-    def extract_group_slugs_from_rules(self, rules: List[Rule]) -> Set[str]:
+    def extract_group_slugs_from_rules(self, rules: list[Rule]) -> set[str]:
         """
         Extract unique group slugs from rule reviewer actions.
 
@@ -117,8 +116,8 @@ class StmoGroupCollector:
         return extract_group_slugs_from_rules(rules)
 
     def collect_all_groups(
-        self, rules: List[Rule], max_groups: Optional[int] = None
-    ) -> Dict[str, Group]:
+        self, rules: list[Rule], max_groups: int | None = None
+    ) -> dict[str, Group]:
         """
         Collect the groups referenced by the given rules.
 
@@ -135,7 +134,7 @@ class StmoGroupCollector:
             return {}
 
         available = self.fetch_all_groups()
-        groups: Dict[str, Group] = {}
+        groups: dict[str, Group] = {}
 
         for slug in sorted(group_slugs):
             if max_groups is not None and len(groups) >= max_groups:
@@ -157,7 +156,7 @@ class StmoGroupCollector:
         )
         return groups
 
-    def fetch_all_groups(self) -> Dict[str, Group]:
+    def fetch_all_groups(self) -> dict[str, Group]:
         """
         Fetch every review group, one row each, keyed by STMO group name.
 
@@ -173,7 +172,7 @@ class StmoGroupCollector:
             self._emails_by_username = self._emails_from_rows(rows)
         return self._groups_by_name
 
-    def fetch_user_emails(self) -> Dict[str, str]:
+    def fetch_user_emails(self) -> dict[str, str]:
         """
         Return ``phab_username -> email`` for every member of every group.
 
@@ -214,7 +213,7 @@ class StmoGroupCollector:
         self._emails_by_username = {}
         logger.debug("STMO group collector cache cleared")
 
-    def _lookup_group(self, slug: str) -> Optional[Group]:
+    def _lookup_group(self, slug: str) -> Group | None:
         """Find a group by the slug a rule referenced.
 
         Rules reference Phabricator project slugs, while ``group_name`` may
@@ -226,9 +225,9 @@ class StmoGroupCollector:
             return groups[slug]
         return self._groups_by_slug.get(_slugify(slug))
 
-    def _groups_from_rows(self, rows: List[Dict[str, object]]) -> Dict[str, Group]:
+    def _groups_from_rows(self, rows: list[dict[str, object]]) -> dict[str, Group]:
         """Turn query rows into Groups keyed by their STMO ``group_name``."""
-        groups: Dict[str, Group] = {}
+        groups: dict[str, Group] = {}
 
         for row in rows:
             raw_name = row.get("group_name")
@@ -245,14 +244,14 @@ class StmoGroupCollector:
 
         return groups
 
-    def _emails_from_rows(self, rows: List[Dict[str, object]]) -> Dict[str, str]:
+    def _emails_from_rows(self, rows: list[dict[str, object]]) -> dict[str, str]:
         """Pair up each group's usernames with its emails.
 
         The table carries the two as parallel arrays, so they only line up
         positionally; a row where they disagree in length carries no usable
         pairing and is dropped whole rather than mis-attributed.
         """
-        emails: Dict[str, str] = {}
+        emails: dict[str, str] = {}
 
         for row in rows:
             usernames = _coerce_string_list(row.get("group_usernames"))
@@ -279,10 +278,10 @@ class StmoGroupCollector:
         logger.debug(f"Collected emails for {len(emails)} users from {self.table}")
         return emails
 
-    def _index_by_slug(self, groups: Dict[str, Group]) -> Dict[str, Group]:
+    def _index_by_slug(self, groups: dict[str, Group]) -> dict[str, Group]:
         """Index groups by slugified name, dropping ambiguous collisions."""
-        index: Dict[str, Group] = {}
-        collisions: Set[str] = set()
+        index: dict[str, Group] = {}
+        collisions: set[str] = set()
 
         for name, group in groups.items():
             key = _slugify(name)
@@ -339,12 +338,12 @@ class StmoGitHubMapper:
 
         self.client = client
         self.table = table
-        self._users_by_email: Optional[Dict[str, GitHubUser]] = None
-        self._users_by_username: Dict[str, GitHubUser] = {}
-        self._users_by_local_part: Dict[str, GitHubUser] = {}
-        self._users_by_bugzilla_id: Dict[str, GitHubUser] = {}
+        self._users_by_email: dict[str, GitHubUser] | None = None
+        self._users_by_username: dict[str, GitHubUser] = {}
+        self._users_by_local_part: dict[str, GitHubUser] = {}
+        self._users_by_bugzilla_id: dict[str, GitHubUser] = {}
 
-    def user_for_username(self, username: str) -> Optional[GitHubUser]:
+    def user_for_username(self, username: str) -> GitHubUser | None:
         """
         Look up a GitHub account by LDAP username (case-insensitive).
 
@@ -365,7 +364,7 @@ class StmoGitHubMapper:
         self.fetch_all_users()
         return self._users_by_username.get(username.strip().lower())
 
-    def user_for_email(self, email: str) -> Optional[GitHubUser]:
+    def user_for_email(self, email: str) -> GitHubUser | None:
         """
         Look up a GitHub account by exact email address (case-insensitive).
 
@@ -385,7 +384,7 @@ class StmoGitHubMapper:
             return None
         return self.fetch_all_users().get(email.strip().lower())
 
-    def user_for_local_part(self, local_part: str) -> Optional[GitHubUser]:
+    def user_for_local_part(self, local_part: str) -> GitHubUser | None:
         """
         Look up a GitHub account by the local part of its email address.
 
@@ -408,7 +407,7 @@ class StmoGitHubMapper:
         self.fetch_all_users()
         return self._users_by_local_part.get(local_part.strip().lower())
 
-    def user_for_bugzilla_id(self, bugzilla_id: str) -> Optional[GitHubUser]:
+    def user_for_bugzilla_id(self, bugzilla_id: str) -> GitHubUser | None:
         """
         Look up a GitHub account by Bugzilla account id.
 
@@ -432,7 +431,7 @@ class StmoGitHubMapper:
         self.fetch_all_users()
         return self._users_by_bugzilla_id.get(key)
 
-    def fetch_all_users(self) -> Dict[str, GitHubUser]:
+    def fetch_all_users(self) -> dict[str, GitHubUser]:
         """
         Fetch the whole ``email -> GitHubUser`` map, keyed by lowercase email.
 
@@ -465,7 +464,7 @@ class StmoGitHubMapper:
         self._users_by_bugzilla_id = {}
         logger.debug("STMO GitHub mapper cache cleared")
 
-    def _index_rows(self, rows: List[Dict[str, object]]) -> None:
+    def _index_rows(self, rows: list[dict[str, object]]) -> None:
         """Index query rows by email, LDAP username, and Bugzilla account id.
 
         Rows carrying neither a GitHub username nor a GitHub ID describe
@@ -474,9 +473,9 @@ class StmoGitHubMapper:
         folded into the email index alongside the LDAP one, which also widens
         the local-part index derived from it.
         """
-        by_email: Dict[str, GitHubUser] = {}
-        by_username: Dict[str, GitHubUser] = {}
-        by_bugzilla_id: Dict[str, GitHubUser] = {}
+        by_email: dict[str, GitHubUser] = {}
+        by_username: dict[str, GitHubUser] = {}
+        by_bugzilla_id: dict[str, GitHubUser] = {}
         skipped = 0
 
         for row in rows:
@@ -511,7 +510,7 @@ class StmoGitHubMapper:
 
     def _record(
         self,
-        index: Dict[str, GitHubUser],
+        index: dict[str, GitHubUser],
         key: str,
         user: GitHubUser,
         kind: str,
@@ -525,12 +524,10 @@ class StmoGitHubMapper:
                 f"{user.username} ({user.user_id})"
             )
 
-    def _index_by_local_part(
-        self, users: Dict[str, GitHubUser]
-    ) -> Dict[str, GitHubUser]:
+    def _index_by_local_part(self, users: dict[str, GitHubUser]) -> dict[str, GitHubUser]:
         """Index users by email local part, dropping ambiguous collisions."""
-        index: Dict[str, GitHubUser] = {}
-        collisions: Set[str] = set()
+        index: dict[str, GitHubUser] = {}
+        collisions: set[str] = set()
 
         for email, user in users.items():
             key = email.split("@", 1)[0]
@@ -574,7 +571,7 @@ def _normalize_bugzilla_id(value: object) -> str:
         return text
 
 
-def _github_user_from_row(row: Dict[str, object]) -> Optional[GitHubUser]:
+def _github_user_from_row(row: dict[str, object]) -> GitHubUser | None:
     """Build a GitHubUser from a staff row, or None when it has no account.
 
     ``github_id`` arrives as a number or as its string form depending on the
@@ -583,7 +580,7 @@ def _github_user_from_row(row: Dict[str, object]) -> Optional[GitHubUser]:
     """
     username = _clean_cell(row.get("github_username")) or None
 
-    user_id: Optional[int] = None
+    user_id: int | None = None
     raw_id = _clean_cell(row.get("github_id"))
     if raw_id:
         try:
@@ -606,7 +603,7 @@ def _looks_like_email(value: str) -> bool:
     return bool(_EMAIL_RE.match(value.strip()))
 
 
-def _coerce_string_list(value: object) -> List[str]:
+def _coerce_string_list(value: object) -> list[str]:
     """Coerce an STMO cell into a list of non-empty strings.
 
     Repeated BigQuery columns arrive as lists, but the same data is also
@@ -617,7 +614,7 @@ def _coerce_string_list(value: object) -> List[str]:
         return []
 
     if isinstance(value, (list, tuple)):
-        items: List[str] = []
+        items: list[str] = []
         for item in value:
             items.extend(_coerce_string_list(item))
         return items
@@ -639,7 +636,7 @@ def _coerce_string_list(value: object) -> List[str]:
 _IRC_NICK_SUFFIX_RE = re.compile(r"\s*\[:[^\]]*\]\s*")
 
 
-def _clean_phab_real_name(raw: str) -> Optional[str]:
+def _clean_phab_real_name(raw: str) -> str | None:
     """Strip Phab's ``[:irc-nick]`` annotation from a realName.
 
     Phab convention is to embed an IRC handle in brackets within the
@@ -657,11 +654,11 @@ class UsernameResolver:
 
     def __init__(
         self,
-        client: Optional[PeopleDirectoryClient] = None,
-        conduit_client: Optional[ConduitClient] = None,
-        manual_mapping: Optional[Dict[str, GitHubUser]] = None,
-        github_mapper: Optional[StmoGitHubMapper] = None,
-        user_emails: Optional[Dict[str, str]] = None,
+        client: PeopleDirectoryClient | None = None,
+        conduit_client: ConduitClient | None = None,
+        manual_mapping: dict[str, GitHubUser] | None = None,
+        github_mapper: StmoGitHubMapper | None = None,
+        user_emails: dict[str, str] | None = None,
     ) -> None:
         """
         Initialize the UsernameResolver.
@@ -695,14 +692,14 @@ class UsernameResolver:
         self.manual_mapping = manual_mapping or {}
         self.github_mapper = github_mapper
         self.user_emails = user_emails or {}
-        self._cache: Dict[str, GitHubUser] = {}
-        self._unresolved: Dict[str, str] = {}  # username -> reason
+        self._cache: dict[str, GitHubUser] = {}
+        self._unresolved: dict[str, str] = {}  # username -> reason
         # username -> (bmo_id, real_name); either value may be None
-        self._phab_info_cache: Dict[str, Tuple[Optional[str], Optional[str]]] = {}
+        self._phab_info_cache: dict[str, tuple[str | None, str | None]] = {}
 
     def extract_usernames_from_rules(
-        self, rules: List[Rule], group_slugs: Set[str]
-    ) -> Dict[str, List[str]]:
+        self, rules: list[Rule], group_slugs: set[str]
+    ) -> dict[str, list[str]]:
         """
         Extract unique usernames from rules, excluding group names.
 
@@ -717,7 +714,7 @@ class UsernameResolver:
         Returns:
             Dictionary mapping usernames to list of rule IDs that reference them
         """
-        username_refs: Dict[str, List[str]] = {}
+        username_refs: dict[str, list[str]] = {}
 
         for rule in rules:
             # Rule author (always treat as user if present)
@@ -750,7 +747,7 @@ class UsernameResolver:
         logger.debug(f"Extracted {len(username_refs)} unique usernames from {len(rules)} rules")
         return username_refs
 
-    def extract_usernames_from_groups(self, groups: Dict[str, Group]) -> Dict[str, List[str]]:
+    def extract_usernames_from_groups(self, groups: dict[str, Group]) -> dict[str, list[str]]:
         """
         Extract unique usernames from group members.
 
@@ -760,7 +757,7 @@ class UsernameResolver:
         Returns:
             Dictionary mapping usernames to list of group slugs that contain them
         """
-        username_refs: Dict[str, List[str]] = {}
+        username_refs: dict[str, list[str]] = {}
 
         for slug, group in groups.items():
             for member in group.members:
@@ -771,9 +768,7 @@ class UsernameResolver:
         logger.debug(f"Extracted {len(username_refs)} unique usernames from {len(groups)} groups")
         return username_refs
 
-    def _fetch_phab_info(
-        self, username: str
-    ) -> Tuple[Optional[str], Optional[str]]:
+    def _fetch_phab_info(self, username: str) -> tuple[str | None, str | None]:
         """Fetch ``(bmo_id, real_name)`` for a Phabricator user.
 
         Returns ``(None, None)`` if no Conduit client is configured, the
@@ -786,8 +781,8 @@ class UsernameResolver:
         if username in self._phab_info_cache:
             return self._phab_info_cache[username]
 
-        bmo_id: Optional[str] = None
-        real_name: Optional[str] = None
+        bmo_id: str | None = None
+        real_name: str | None = None
         try:
             users = self.conduit_client.user_search(usernames=[username])
             if users:
@@ -801,13 +796,13 @@ class UsernameResolver:
                     if accounts:
                         raw_id = accounts[0].get("id")
                         bmo_id = str(raw_id) if raw_id is not None else None
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - best-effort Conduit lookup; degrade to (None, None)
             logger.warning(f"Failed to fetch Phab info for {username}: {e}")
 
         self._phab_info_cache[username] = (bmo_id, real_name)
         return (bmo_id, real_name)
 
-    def resolve_username(self, username: str) -> Optional[GitHubUser]:
+    def resolve_username(self, username: str) -> GitHubUser | None:
         """
         Resolve a single Phabricator username to GitHub user info.
 
@@ -834,8 +829,7 @@ class UsernameResolver:
             override = self.manual_mapping[lookup_name]
             self._cache[lookup_name] = override
             logger.info(
-                f"Manual mapping: {lookup_name} -> {override.username} "
-                f"(ID: {override.user_id})"
+                f"Manual mapping: {lookup_name} -> {override.username} (ID: {override.user_id})"
             )
             return override
 
@@ -887,8 +881,7 @@ class UsernameResolver:
                 if attempt >= MAX_RATE_LIMIT_RETRIES:
                     self._unresolved[lookup_name] = "rate_limited"
                     logger.error(
-                        f"Giving up on {lookup_name} after {attempt + 1} rate-limited "
-                        f"attempts: {e}"
+                        f"Giving up on {lookup_name} after {attempt + 1} rate-limited attempts: {e}"
                     )
                     return None
                 wait = rate_limit_backoff_seconds(e, attempt)
@@ -899,8 +892,8 @@ class UsernameResolver:
                 )
                 time.sleep(wait)
                 continue
-            except Exception as e:
-                reason = f"error: {str(e)}"
+            except Exception as e:  # noqa: BLE001 - any PMO lookup failure is recorded as unresolved
+                reason = f"error: {e!s}"
                 self._unresolved[lookup_name] = reason
                 logger.warning(f"Error resolving {lookup_name}: {e}")
                 return None
@@ -919,20 +912,17 @@ class UsernameResolver:
 
         return None  # pragma: no cover - loop always returns or continues
 
-    def _accept_stmo_user(
-        self, lookup_name: str, user: GitHubUser, via: str
-    ) -> GitHubUser:
+    def _accept_stmo_user(self, lookup_name: str, user: GitHubUser, via: str) -> GitHubUser:
         """Cache and log a user the STMO directory answered for."""
         self._cache[lookup_name] = user
         logger.debug(
-            f"STMO GitHub map ({via}): {lookup_name} -> {user.username} "
-            f"(ID: {user.user_id})"
+            f"STMO GitHub map ({via}): {lookup_name} -> {user.username} (ID: {user.user_id})"
         )
         return user
 
     def _ask_mapper(
-        self, ask: Callable[[StmoGitHubMapper], Optional[GitHubUser]]
-    ) -> Optional[GitHubUser]:
+        self, ask: Callable[[StmoGitHubMapper], GitHubUser | None]
+    ) -> GitHubUser | None:
         """Run one lookup against the STMO directory, if it is still usable.
 
         A failed query disables the mapper rather than being retried for
@@ -943,14 +933,12 @@ class UsernameResolver:
 
         try:
             return ask(self.github_mapper)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - any STMO failure disables it for this run
             logger.warning(f"STMO GitHub map unavailable, falling back to PMO: {e}")
             self.github_mapper = None
             return None
 
-    def _github_user_from_stmo(
-        self, username: str, lookup_name: str
-    ) -> Optional[GitHubUser]:
+    def _github_user_from_stmo(self, username: str, lookup_name: str) -> GitHubUser | None:
         """Look a user up in STMO's staff directory by name or email.
 
         The Phab username is tried against the directory's LDAP username
@@ -963,7 +951,7 @@ class UsernameResolver:
         if not email and _looks_like_email(username):
             email = username
 
-        def ask(mapper: StmoGitHubMapper) -> Optional[GitHubUser]:
+        def ask(mapper: StmoGitHubMapper) -> GitHubUser | None:
             found = mapper.user_for_username(lookup_name)
             if not found and email:
                 found = mapper.user_for_email(email)
@@ -971,7 +959,7 @@ class UsernameResolver:
 
         return self._ask_mapper(ask)
 
-    def _github_user_by_bugzilla_id(self, bugzilla_id: str) -> Optional[GitHubUser]:
+    def _github_user_by_bugzilla_id(self, bugzilla_id: str) -> GitHubUser | None:
         """Look a user up in STMO's staff directory by Bugzilla account id.
 
         This is the last exact key available before PMO, and it replaces
@@ -982,10 +970,10 @@ class UsernameResolver:
 
     def resolve_all(
         self,
-        rules: List[Rule],
-        groups: Dict[str, Group],
-        max_users: Optional[int] = None,
-    ) -> Tuple[Dict[str, GitHubUser], List[UnresolvedUser], bool]:
+        rules: list[Rule],
+        groups: dict[str, Group],
+        max_users: int | None = None,
+    ) -> tuple[dict[str, GitHubUser], list[UnresolvedUser], bool]:
         """
         Resolve all usernames found in rules and groups.
 
@@ -1008,7 +996,7 @@ class UsernameResolver:
         group_usernames = self.extract_usernames_from_groups(groups)
 
         # Merge references (user can appear in both rules and groups)
-        all_refs: Dict[str, List[str]] = {}
+        all_refs: dict[str, list[str]] = {}
         for username, refs in rule_usernames.items():
             all_refs[username] = refs.copy()
         for username, refs in group_usernames.items():
@@ -1019,11 +1007,10 @@ class UsernameResolver:
 
         logger.info(f"Resolving GitHub usernames for {len(all_refs)} users")
 
-        resolved_users: Dict[str, GitHubUser] = {}
-        count = 0
+        resolved_users: dict[str, GitHubUser] = {}
         hit_max_users = False
 
-        for username in sorted(all_refs.keys()):
+        for count, username in enumerate(sorted(all_refs.keys())):
             if max_users is not None and count >= max_users:
                 logger.info(f"Reached max_users limit ({max_users}), stopping")
                 hit_max_users = True
@@ -1035,17 +1022,15 @@ class UsernameResolver:
             if github_user:
                 resolved_users[lookup_name] = github_user
 
-            count += 1
-
         # Build unresolved users list with references
-        unresolved_list: List[UnresolvedUser] = []
+        unresolved_list: list[UnresolvedUser] = []
         for username, reason in self._unresolved.items():
             # Find references for this username
             refs = all_refs.get(username, [])
             # Also check with @domain variations
-            for full_username in all_refs:
+            for full_username, full_username_refs in all_refs.items():
                 if full_username.startswith(username + "@"):
-                    refs.extend(all_refs[full_username])
+                    refs.extend(full_username_refs)
 
             unresolved_list.append(
                 UnresolvedUser(
@@ -1064,5 +1049,3 @@ class UsernameResolver:
         self._unresolved.clear()
         self._phab_info_cache.clear()
         logger.debug("Username resolver cache cleared")
-
-

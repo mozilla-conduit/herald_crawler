@@ -37,6 +37,7 @@ dev = [
     "ruff>=0.1.0",
     "mypy>=1.0.0",
     "responses>=0.23.0",
+    "pytest-ruff>=0.5",
 ]
 
 [project.scripts]

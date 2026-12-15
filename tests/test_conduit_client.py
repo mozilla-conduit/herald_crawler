@@ -1,8 +1,9 @@
 """Tests for ConduitClient."""
+from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -22,34 +23,34 @@ def conduit_fixtures_path(fixtures_path: Path) -> Path:
 
 
 @pytest.fixture
-def project_search_response(conduit_fixtures_path: Path) -> Dict[str, Any]:
+def project_search_response(conduit_fixtures_path: Path) -> dict[str, Any]:
     """Load project.search response fixture."""
     with open(conduit_fixtures_path / "project_search_response.json") as f:
-        data: Dict[str, Any] = json.load(f)
+        data: dict[str, Any] = json.load(f)
         return data
 
 
 @pytest.fixture
-def user_search_response(conduit_fixtures_path: Path) -> Dict[str, Any]:
+def user_search_response(conduit_fixtures_path: Path) -> dict[str, Any]:
     """Load user.search response fixture."""
     with open(conduit_fixtures_path / "user_search_response.json") as f:
-        data: Dict[str, Any] = json.load(f)
+        data: dict[str, Any] = json.load(f)
         return data
 
 
 @pytest.fixture
-def error_response(conduit_fixtures_path: Path) -> Dict[str, Any]:
+def error_response(conduit_fixtures_path: Path) -> dict[str, Any]:
     """Load error response fixture."""
     with open(conduit_fixtures_path / "error_response.json") as f:
-        data: Dict[str, Any] = json.load(f)
+        data: dict[str, Any] = json.load(f)
         return data
 
 
 @pytest.fixture
-def project_not_found_response(conduit_fixtures_path: Path) -> Dict[str, Any]:
+def project_not_found_response(conduit_fixtures_path: Path) -> dict[str, Any]:
     """Load project not found response fixture."""
     with open(conduit_fixtures_path / "project_not_found_response.json") as f:
-        data: Dict[str, Any] = json.load(f)
+        data: dict[str, Any] = json.load(f)
         return data
 
 
@@ -120,7 +121,7 @@ class TestConduitClientCallMethod:
     """Tests for ConduitClient.call_method()."""
 
     def test_call_method_success(
-        self, conduit_client: ConduitClient, project_search_response: Dict[str, Any]
+        self, conduit_client: ConduitClient, project_search_response: dict[str, Any]
     ) -> None:
         """Test successful API call."""
         with patch.object(conduit_client, "_session") as mock_session:
@@ -135,7 +136,7 @@ class TestConduitClientCallMethod:
             assert result == project_search_response["result"]
 
     def test_call_method_error_response(
-        self, conduit_client: ConduitClient, error_response: Dict[str, Any]
+        self, conduit_client: ConduitClient, error_response: dict[str, Any]
     ) -> None:
         """Test that API error responses raise ConduitError."""
         with patch.object(conduit_client, "_session") as mock_session:
@@ -148,7 +149,7 @@ class TestConduitClientCallMethod:
                 conduit_client.call_method("project.search", {})
 
     def test_call_method_includes_api_token(
-        self, conduit_client: ConduitClient, project_search_response: Dict[str, Any]
+        self, conduit_client: ConduitClient, project_search_response: dict[str, Any]
     ) -> None:
         """Test that API token is included in request."""
         with patch.object(conduit_client, "_session") as mock_session:
@@ -170,7 +171,7 @@ class TestConduitClientProjectSearch:
     """Tests for ConduitClient.project_search()."""
 
     def test_project_search_by_slugs(
-        self, conduit_client: ConduitClient, project_search_response: Dict[str, Any]
+        self, conduit_client: ConduitClient, project_search_response: dict[str, Any]
     ) -> None:
         """Test searching projects by slugs."""
         with patch.object(conduit_client, "call_method") as mock_call:
@@ -187,7 +188,7 @@ class TestConduitClientProjectSearch:
             assert results[0]["fields"]["slug"] == "android-reviewers"
 
     def test_project_search_returns_members(
-        self, conduit_client: ConduitClient, project_search_response: Dict[str, Any]
+        self, conduit_client: ConduitClient, project_search_response: dict[str, Any]
     ) -> None:
         """Test that project search returns member PHIDs when requested."""
         with patch.object(conduit_client, "call_method") as mock_call:
@@ -210,7 +211,7 @@ class TestConduitClientProjectSearch:
             conduit_client.project_search()
 
     def test_project_search_not_found(
-        self, conduit_client: ConduitClient, project_not_found_response: Dict[str, Any]
+        self, conduit_client: ConduitClient, project_not_found_response: dict[str, Any]
     ) -> None:
         """Test searching for non-existent project returns empty list."""
         with patch.object(conduit_client, "call_method") as mock_call:
@@ -225,7 +226,7 @@ class TestConduitClientUserSearch:
     """Tests for ConduitClient.user_search()."""
 
     def test_user_search_by_phids(
-        self, conduit_client: ConduitClient, user_search_response: Dict[str, Any]
+        self, conduit_client: ConduitClient, user_search_response: dict[str, Any]
     ) -> None:
         """Test searching users by PHIDs."""
         with patch.object(conduit_client, "call_method") as mock_call:
@@ -241,7 +242,7 @@ class TestConduitClientUserSearch:
             assert results[0]["fields"]["username"] == "USER-858a93f1"
 
     def test_user_search_returns_usernames(
-        self, conduit_client: ConduitClient, user_search_response: Dict[str, Any]
+        self, conduit_client: ConduitClient, user_search_response: dict[str, Any]
     ) -> None:
         """Test that user search returns usernames."""
         with patch.object(conduit_client, "call_method") as mock_call:
@@ -264,23 +265,21 @@ class TestConduitClientBugzillaAccountSearch:
     """Tests for ConduitClient.bugzilla_account_search()."""
 
     @pytest.fixture
-    def bugzilla_account_search_response(self, conduit_fixtures_path: Path) -> Dict[str, Any]:
+    def bugzilla_account_search_response(self, conduit_fixtures_path: Path) -> dict[str, Any]:
         with open(conduit_fixtures_path / "bugzilla_account_search_response.json") as f:
-            data: Dict[str, Any] = json.load(f)
+            data: dict[str, Any] = json.load(f)
             return data
 
     @pytest.fixture
-    def bugzilla_account_search_empty_response(
-        self, conduit_fixtures_path: Path
-    ) -> Dict[str, Any]:
+    def bugzilla_account_search_empty_response(self, conduit_fixtures_path: Path) -> dict[str, Any]:
         with open(conduit_fixtures_path / "bugzilla_account_search_empty_response.json") as f:
-            data: Dict[str, Any] = json.load(f)
+            data: dict[str, Any] = json.load(f)
             return data
 
     def test_by_phid_returns_id(
         self,
         conduit_client: ConduitClient,
-        bugzilla_account_search_response: Dict[str, Any],
+        bugzilla_account_search_response: dict[str, Any],
     ) -> None:
         with patch.object(conduit_client, "call_method") as mock_call:
             mock_call.return_value = bugzilla_account_search_response["result"]
@@ -300,9 +299,7 @@ class TestConduitClientBugzillaAccountSearch:
 
             conduit_client.bugzilla_account_search(phids=["PHID-USER-x"])
 
-            mock_call.assert_called_once_with(
-                "bugzilla.account.search", {"phids": ["PHID-USER-x"]}
-            )
+            mock_call.assert_called_once_with("bugzilla.account.search", {"phids": ["PHID-USER-x"]})
 
     def test_by_id(self, conduit_client: ConduitClient) -> None:
         with patch.object(conduit_client, "call_method") as mock_call:
@@ -316,7 +313,7 @@ class TestConduitClientBugzillaAccountSearch:
     def test_empty_result(
         self,
         conduit_client: ConduitClient,
-        bugzilla_account_search_empty_response: Dict[str, Any],
+        bugzilla_account_search_empty_response: dict[str, Any],
     ) -> None:
         """Users without a BMO account yield an empty list (not an error)."""
         with patch.object(conduit_client, "call_method") as mock_call:
@@ -343,7 +340,7 @@ class TestConduitClientRateLimit:
         return response
 
     def test_call_method_retries_after_rate_limit(
-        self, conduit_client: ConduitClient, project_search_response: Dict[str, Any]
+        self, conduit_client: ConduitClient, project_search_response: dict[str, Any]
     ) -> None:
         ok = MagicMock()
         ok.status_code = 200
@@ -363,14 +360,11 @@ class TestConduitClientRateLimit:
         assert result == project_search_response["result"]
         assert mock_session.post.call_count == 2
 
-    def test_call_method_gives_up_after_max_retries(
-        self, conduit_client: ConduitClient
-    ) -> None:
+    def test_call_method_gives_up_after_max_retries(self, conduit_client: ConduitClient) -> None:
         with patch.object(conduit_client, "_session") as mock_session:
             mock_session.post.return_value = self._limited_response("1")
 
-            with patch("herald_scraper.rate_limit.time.sleep"):
-                with pytest.raises(RateLimitError):
-                    conduit_client.call_method("project.search", {})
+            with patch("herald_scraper.rate_limit.time.sleep"), pytest.raises(RateLimitError):
+                conduit_client.call_method("project.search", {})
 
         assert mock_session.post.call_count == MAX_RATE_LIMIT_RETRIES + 1

@@ -1,17 +1,28 @@
 """HTML parsers for Herald rules pages."""
+from __future__ import annotations
 
 import logging
 import re
-from typing import List, Dict, Optional, Any, NamedTuple
+from typing import Any, Literal, NamedTuple
+
 from bs4 import BeautifulSoup, Tag
-from herald_scraper.models import Rule, Condition, Action, Reviewer
+
+from herald_scraper.exceptions import RuleParseError
+from herald_scraper.models import Action, Condition, Reviewer, Rule
 
 
 class HandleInfo(NamedTuple):
     """Information extracted from a phui-handle link."""
 
     name: str
-    is_group: Optional[bool]  # True for /tag/, False for /p/, None if unknown
+    is_group: bool | None  # True for /tag/, False for /p/, None if unknown
+
+
+class ConditionsExtraction(NamedTuple):
+    """Result of parsing the conditions section: its ALL/ANY mode and items."""
+
+    mode: Literal["all", "any"]
+    conditions: list[Condition]
 
 
 logger = logging.getLogger(__name__)
@@ -21,6 +32,17 @@ logger = logging.getLogger(__name__)
 # ``<a class="phui-handle handle-availability-partial">
 #   <span class="perfect-circle">•</span> alice</a>``.
 AVAILABILITY_INDICATOR_CLASS = "perfect-circle"
+
+# Matches a Herald rule id at the start of a string, e.g. the "H452" in
+# "/H452" (an href) or "H452 Blocked by ..." (link text).
+HERALD_RULE_ID_PATTERN = re.compile(r"H\d+")
+
+# Herald renders one of two sentences above the conditions list, identical
+# in every other respect: "When all of these conditions are met:" (AND
+# semantics) or "When any of these conditions are met:" (OR semantics). A
+# tolerant search (rather than two literal strings) absorbs trailing
+# punctuation/whitespace variation; the captured group is the mode itself.
+CONDITIONS_HEADER_PATTERN = re.compile(r"When (all|any) of these conditions are met")
 
 
 def handle_text(link: Tag) -> str:
@@ -44,7 +66,7 @@ class ListingPageParser:
         self.html: str = html
         self.soup: BeautifulSoup = BeautifulSoup(html, "lxml")
 
-    def extract_rule_ids(self) -> List[str]:
+    def extract_rule_ids(self) -> list[str]:
         """
         Extract all Herald rule IDs from the listing page.
 
@@ -62,7 +84,7 @@ class ListingPageParser:
 
         return sorted(rule_ids, key=lambda x: int(x[1:]))
 
-    def filter_global_rules(self, rule_ids: List[str]) -> List[str]:
+    def filter_global_rules(self, rule_ids: list[str]) -> list[str]:
         """
         Filter rule IDs to only include global rules.
 
@@ -112,7 +134,7 @@ class ListingPageParser:
 
         return False
 
-    def get_next_page_url(self) -> Optional[str]:
+    def get_next_page_url(self) -> str | None:
         """
         Extract the URL for the next page of results.
 
@@ -140,12 +162,20 @@ class RuleDetailPageParser:
         self.html: str = html
         self.soup: BeautifulSoup = BeautifulSoup(html, "lxml")
 
-    def parse_rule(self) -> Optional[Rule]:
+    def parse_rule(self) -> Rule | None:
         """
         Parse the rule detail page and extract all information.
 
         Returns:
             Rule object with all extracted information, or None if parsing fails
+
+        Raises:
+            RuleParseError: if the conditions section cannot be understood (no
+                recognised ALL/ANY header, or a recognised header followed by
+                zero condition items). This propagates rather than being
+                swallowed here so callers (see ``HeraldCrawler.extract_rules_with_failures``)
+                can route it through the existing failed-id reporting instead
+                of silently exporting the rule with ``conditions: []``.
         """
         try:
             rule_id = self._extract_rule_id()
@@ -153,7 +183,7 @@ class RuleDetailPageParser:
             author = self._extract_author()
             status = self._extract_status()
             rule_type = self._extract_rule_type()
-            conditions = self._extract_conditions()
+            conditions_result = self._extract_conditions(rule_id)
             actions = self._extract_actions()
 
             return Rule(
@@ -162,10 +192,17 @@ class RuleDetailPageParser:
                 author=author,
                 status=status,
                 type=rule_type,
-                conditions=conditions,
+                condition_mode=conditions_result.mode,
+                conditions=conditions_result.conditions,
                 actions=actions,
             )
-        except Exception as e:
+        except RuleParseError:
+            # Let this propagate: it is a distinct, actionable failure mode
+            # (see _extract_conditions) that callers must be able to tell
+            # apart from the generic "something about this page was
+            # unexpected" case handled below.
+            raise
+        except Exception as e:  # noqa: BLE001 - unexpected page shape; log and skip this rule
             logger.error(f"Error parsing rule: {e}")
             return None
 
@@ -299,20 +336,71 @@ class RuleDetailPageParser:
 
         return "unknown"
 
-    def _extract_conditions(self) -> List[Condition]:
-        """Extract all conditions from the rule."""
-        conditions: List[Condition] = []
+    def _extract_conditions(self, rule_id: str | None = None) -> ConditionsExtraction:
+        """Extract all conditions from the rule, along with their ALL/ANY mode.
 
-        # Find the conditions header
-        conditions_header = None
+        Herald renders one of two header sentences above the conditions list:
+        "When all of these conditions are met:" (AND semantics) or "When any
+        of these conditions are met:" (OR semantics). The markup that follows
+        is byte-identical between the two forms — a run of
+        ``div.herald-list-item`` siblings — so only the header differs and the
+        per-item parsing below is unchanged by which one matched.
+
+        Args:
+            rule_id: Rule id to attribute in log messages and in any
+                ``RuleParseError`` raised. Callers that already know it
+                (``parse_rule``) should pass it; when omitted, best-effort
+                extraction is attempted from the page itself, falling back to
+                a placeholder (this keeps direct unit tests against synthetic
+                markup, which has no rule id to extract, working unchanged).
+
+        Returns:
+            A ``ConditionsExtraction`` with the resolved mode (``"all"`` or
+            ``"any"``) and the parsed, non-empty list of conditions.
+
+        Raises:
+            RuleParseError: if no recognised conditions header is found, or
+                if a recognised header is followed by zero condition items.
+                After this fix there is no known legitimate rule shape that
+                yields an empty conditions list, so either case means the
+                page was not understood and must not be exported looking
+                like an unconditional (AND-of-nothing) match.
+        """
+        if rule_id is None:
+            try:
+                rule_id = self._extract_rule_id()
+            except Exception:  # noqa: BLE001 - best-effort id for a diagnostic message only
+                rule_id = "<unknown>"
+
+        # Find the conditions header, tolerant of which of the two sentences
+        # is present; remember the others seen for the failure diagnostic.
+        conditions_header: Tag | None = None
+        condition_mode: str | None = None
+        headers_seen: list[str] = []
         for p in self.soup.find_all("p", class_="herald-list-description"):
             text = p.get_text(strip=True)
-            if "When all of these conditions are met" in text:
+            match = CONDITIONS_HEADER_PATTERN.search(text)
+            if match:
                 conditions_header = p
+                condition_mode = match.group(1)
                 break
+            headers_seen.append(text)
 
-        if not conditions_header:
-            return conditions
+        if conditions_header is None or condition_mode is None:
+            logger.warning(
+                "Rule %s: no recognised conditions header (expected 'When all/any "
+                "of these conditions are met'); herald-list-description text(s) "
+                "found: %r",
+                rule_id,
+                headers_seen,
+            )
+            raise RuleParseError(
+                rule_id,
+                f"no recognised conditions header; herald-list-description text(s) found: {headers_seen!r}",
+            )
+
+        header_text = conditions_header.get_text(strip=True)
+        conditions: list[Condition] = []
 
         # Iterate through siblings until we hit the actions header
         for sibling in conditions_header.find_next_siblings():
@@ -326,9 +414,23 @@ class RuleDetailPageParser:
                 if condition:
                     conditions.append(condition)
 
-        return conditions
+        if not conditions:
+            logger.warning(
+                "Rule %s: conditions header recognised (%r, mode=%s) but zero "
+                "condition items were found",
+                rule_id,
+                header_text,
+                condition_mode,
+            )
+            raise RuleParseError(
+                rule_id,
+                f"conditions header recognised (mode={condition_mode}) but zero condition items found",
+            )
 
-    def _parse_condition_item(self, item: Tag) -> Optional[Condition]:
+        mode: Literal["all", "any"] = "any" if condition_mode == "any" else "all"
+        return ConditionsExtraction(mode=mode, conditions=conditions)
+
+    def _parse_condition_item(self, item: Tag) -> Condition | None:
         """Parse a single condition item div."""
         text = item.get_text(strip=True)
 
@@ -484,8 +586,7 @@ class RuleDetailPageParser:
 
         # Another Herald rule matches
         if text.startswith("Another Herald rule matches:"):
-            # Extract rule reference from the link
-            rule_refs = self._extract_handle_names(item)
+            rule_refs = self._extract_herald_rule_targets(item)
             return Condition(type="herald-rule", operator="matches", value=rule_refs)
 
         # Generic fallback - log unknown condition types
@@ -493,7 +594,7 @@ class RuleDetailPageParser:
 
     def _extract_reviewers(
         self, item: Tag, text: str, prefix: str, blocking: bool
-    ) -> List[Reviewer]:
+    ) -> list[Reviewer]:
         """Extract reviewers from an "Add reviewers" action item.
 
         Reviewers are normally rendered as ``phui-handle`` links. When the
@@ -520,18 +621,53 @@ class RuleDetailPageParser:
             if name.strip()
         ]
 
-    def _extract_handle_names(self, element: Tag) -> List[str]:
+    def _extract_handle_names(self, element: Tag) -> list[str]:
         """Extract names from phui-handle links within an element."""
         return [info.name for info in self._extract_handle_info(element)]
 
-    def _extract_handle_info(self, element: Tag) -> List[HandleInfo]:
+    def _extract_herald_rule_targets(self, element: Tag) -> list[str]:
+        """Extract target rule ids from an "Another Herald rule matches" condition.
+
+        The markup links to the target rule twice: once in the anchor's
+        ``href`` (``/H452``) and once as the leading token of the link text
+        (``H452 Blocked by ...``). The id, not the free-text name, is what
+        bug 2104334 needs to resolve the reference against ``rules[]``, so it
+        is preferred in that order. If neither yields an ``H\\d+`` id (e.g. the
+        link is rendered without a usable href on some Phabricator versions),
+        fall back to the name so the condition — and the rule — is still
+        exported, and log a warning since the value is then not a stable key.
+        """
+        targets: list[str] = []
+        for link in element.find_all("a", class_="phui-handle"):
+            href: str = link.get("href", "")  # type: ignore[assignment]
+            href_match = HERALD_RULE_ID_PATTERN.match(href.lstrip("/"))
+            if href_match:
+                targets.append(href_match.group(0))
+                continue
+
+            link_text = handle_text(link)
+            text_match = HERALD_RULE_ID_PATTERN.match(link_text)
+            if text_match:
+                targets.append(text_match.group(0))
+                continue
+
+            name = link_text.split(" ", 1)[1] if " " in link_text else link_text
+            logger.warning(
+                f"Could not find a rule id in herald-rule condition link "
+                f"(href={href!r}, text={link_text!r}); falling back to the "
+                f"name {name!r}"
+            )
+            targets.append(name)
+        return targets
+
+    def _extract_handle_info(self, element: Tag) -> list[HandleInfo]:
         """Extract names and type info from phui-handle links within an element.
 
         Determines if target is a group (project) or user based on the href:
         - /tag/{slug}/ = group/project (is_group=True)
         - /p/{username}/ = user (is_group=False)
         """
-        handles: List[HandleInfo] = []
+        handles: list[HandleInfo] = []
         for link in element.find_all("a", class_="phui-handle"):
             # Get the text of the link (e.g., "rMOZILLACENTRAL mozilla-central")
             link_text = handle_text(link)
@@ -555,7 +691,7 @@ class RuleDetailPageParser:
             handles.append(HandleInfo(name=name, is_group=is_group))
         return handles
 
-    def _extract_regexp_pattern(self, text: str) -> Optional[str]:
+    def _extract_regexp_pattern(self, text: str) -> str | None:
         """Extract regexp pattern from condition text.
 
         Patterns can be delimited by:
@@ -572,9 +708,9 @@ class RuleDetailPageParser:
             return match.group(1)
         return None
 
-    def _extract_actions(self) -> List[Action]:
+    def _extract_actions(self) -> list[Action]:
         """Extract all actions from the rule."""
-        actions: List[Action] = []
+        actions: list[Action] = []
 
         # Find the actions header
         actions_header = None
@@ -601,13 +737,15 @@ class RuleDetailPageParser:
 
         return actions
 
-    def _parse_action_item(self, item: Tag) -> Optional[Action]:
+    def _parse_action_item(self, item: Tag) -> Action | None:
         """Parse a single action item div."""
         text = item.get_text(strip=True)
 
         # Add blocking reviewers
         if "Add blocking reviewers:" in text:
-            reviewers = self._extract_reviewers(item, text, "Add blocking reviewers:", blocking=True)
+            reviewers = self._extract_reviewers(
+                item, text, "Add blocking reviewers:", blocking=True
+            )
             return Action(type="add-reviewers", reviewers=reviewers)
 
         # Add (non-blocking) reviewers
@@ -628,9 +766,14 @@ class RuleDetailPageParser:
         if "Send an email to rule author" in text:
             return Action(type="email-rule-author", targets=[])
 
-        # Do nothing
+        # Do nothing: this is an explicit Herald action, but it has no
+        # observable effect, so we don't export it as an Action. We still
+        # match the text here (rather than letting it fall through) so it
+        # doesn't get mis-reported as an "unknown" action below. A rule
+        # whose only action is "Do nothing." is exported with an empty
+        # "actions": [] list.
         if text == "Do nothing." or text.startswith("Do nothing"):
-            return Action(type="do-nothing", targets=[])
+            return None
 
         # Require secure mail
         if "Require mail content" in text and "secure" in text.lower():
@@ -668,7 +811,7 @@ class ProjectPageParser:
         self.html: str = html
         self.soup: BeautifulSoup = BeautifulSoup(html, "lxml")
 
-    def extract_project_info(self) -> Dict[str, Any]:
+    def extract_project_info(self) -> dict[str, Any]:
         """
         Extract project information including members.
 
@@ -687,7 +830,7 @@ class ProjectPageParser:
             "members": self._extract_members(),
         }
 
-    def _extract_project_id(self) -> Optional[str]:
+    def _extract_project_id(self) -> str | None:
         """Extract numeric project ID from various page elements.
 
         Tries multiple approaches to find the project ID:
@@ -792,7 +935,7 @@ class ProjectPageParser:
         logger.debug("Could not extract project name, returning default")
         return "Unknown Project"
 
-    def _extract_members(self) -> List[str]:
+    def _extract_members(self) -> list[str]:
         """Extract list of project members by parsing timeline events.
 
         Processes "added a member" and "removed a member" events chronologically
@@ -822,7 +965,7 @@ class ProjectPageParser:
         logger.debug(f"Extracted {len(members)} members from timeline")
         return sorted(members)
 
-    def _extract_member_from_event(self, element: Tag) -> Optional[str]:
+    def _extract_member_from_event(self, element: Tag) -> str | None:
         """Extract the member username from an add/remove event.
 
         The event contains two person links: the actor and the target.
@@ -848,19 +991,17 @@ class ProjectMembersPageParser:
         self.html: str = html
         self.soup: BeautifulSoup = BeautifulSoup(html, "lxml")
 
-    def extract_members(self) -> List[str]:
+    def extract_members(self) -> list[str]:
         """Extract list of current project members.
 
         Returns:
             List of usernames who are currently members of the project.
         """
-        members: List[str] = []
+        members: list[str] = []
 
         # Look for member cards with profile links: <a href="/p/{username}/" class="phui-oi-link">
         # The members page shows a list of user cards in a phui-oi-list-view
-        member_links = self.soup.find_all(
-            "a", class_="phui-oi-link", href=re.compile(r"^/p/")
-        )
+        member_links = self.soup.find_all("a", class_="phui-oi-link", href=re.compile(r"^/p/"))
         for link in member_links:
             href: str = link.get("href", "")  # type: ignore[assignment]
             # Extract username from /p/{username}/
@@ -887,7 +1028,7 @@ class ProjectMembersPageParser:
                 return True
         return False
 
-    def get_next_page_url(self) -> Optional[str]:
+    def get_next_page_url(self) -> str | None:
         """Get URL for the next page of members if pagination exists.
 
         Returns:

@@ -16,9 +16,10 @@ Output:
     - Rule type indicators (Global Rule, Personal Rule, Object Rule)
 """
 
-from pathlib import Path
-from bs4 import BeautifulSoup
 import re
+from pathlib import Path
+
+from bs4 import BeautifulSoup
 
 fixtures_dir = Path("tests/fixtures/rules")
 
@@ -39,7 +40,7 @@ for rule_file in rule_files:
         print(f"  Title: {title.get_text(strip=True)}")
 
     # Look for the rule ID in the filename
-    filename_match = re.search(r'rule_(H\d+)\.html', rule_file.name)
+    filename_match = re.search(r"rule_(H\d+)\.html", rule_file.name)
     if filename_match:
         expected_id = filename_match.group(1)
         print(f"  Expected ID (from filename): {expected_id}")
@@ -57,8 +58,8 @@ for rule_file in rule_files:
                 context_end = min(len(html), pos + 150)
                 context = html[context_start:context_end]
                 # Clean up for display
-                context = context.replace('\n', ' ').replace('\r', '')
-                context = re.sub(r'\s+', ' ', context)
+                context = context.replace("\n", " ").replace("\r", "")
+                context = re.sub(r"\s+", " ", context)
                 print(f"  First context: ...{context}...")
 
     # Check for breadcrumbs or headers

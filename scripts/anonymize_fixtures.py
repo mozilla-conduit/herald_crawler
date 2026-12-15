@@ -24,6 +24,7 @@ Usage:
     # Save mapping file for use with rewrite_git_history.py
     python scripts/anonymize_fixtures.py --save-mapping anonymization_mapping.json
 """
+from __future__ import annotations
 
 import argparse
 import hashlib
@@ -31,7 +32,6 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Dict, Set, Tuple
 
 FIXTURES_DIR = Path(__file__).parent.parent / "tests" / "fixtures"
 
@@ -59,10 +59,10 @@ class Anonymizer:
 
     def __init__(self) -> None:
         # Track what we've anonymized (for reporting, not for reversal)
-        self.username_map: Dict[str, str] = {}
-        self.github_id_map: Dict[str, str] = {}
-        self.github_username_map: Dict[str, str] = {}
-        self.realname_map: Dict[str, str] = {}
+        self.username_map: dict[str, str] = {}
+        self.github_id_map: dict[str, str] = {}
+        self.github_username_map: dict[str, str] = {}
+        self.realname_map: dict[str, str] = {}
 
     def get_fake_username(self, real_username: str) -> str:
         """Get a hashed username for a real username."""
@@ -88,7 +88,7 @@ class Anonymizer:
             self.realname_map[real_name] = hash_value(real_name, "REALNAME-")
         return self.realname_map[real_name]
 
-    def get_mapping(self) -> Dict[str, Dict[str, str]]:
+    def get_mapping(self) -> dict[str, dict[str, str]]:
         """Get the complete anonymization mapping (for debugging only)."""
         return {
             "usernames": self.username_map,
@@ -103,7 +103,7 @@ def is_already_anonymized(value: str) -> bool:
     return value.startswith(("USER-", "GHID-", "GHUSER-", "REALNAME-"))
 
 
-def extract_usernames_from_html(content: str) -> Set[str]:
+def extract_usernames_from_html(content: str) -> set[str]:
     """Extract usernames from HTML content."""
     usernames = set()
 
@@ -120,14 +120,17 @@ def extract_usernames_from_html(content: str) -> Set[str]:
             usernames.add(username)
 
     # Pattern: >username</a> where it's a user link
-    for match in re.finditer(r'>([a-zA-Z0-9_-]+)</a>', content):
+    for match in re.finditer(r">([a-zA-Z0-9_-]+)</a>", content):
         username = match.group(1)
         # Filter out common non-username links and already anonymized
-        if not username.startswith(("H", "PHID-", "tag-")) and len(username) > 1:
-            if not is_already_anonymized(username):
-                # Only if it appears in a /p/ link context
-                if f'/p/{username}' in content:
-                    usernames.add(username)
+        # Only if it appears in a /p/ link context
+        if (
+            not username.startswith(("H", "PHID-", "tag-"))
+            and len(username) > 1
+            and not is_already_anonymized(username)
+            and f"/p/{username}" in content
+        ):
+            usernames.add(username)
 
     # Pattern: title="username (Real Name)" - extract username from title attributes
     # Use [^"]+ to match everything until the closing quote (handles nested parens)
@@ -140,14 +143,17 @@ def extract_usernames_from_html(content: str) -> Set[str]:
     for match in re.finditer(r'title="([a-zA-Z0-9_-]+)"', content):
         username = match.group(1)
         # Filter out non-usernames
-        if len(username) > 1 and not is_already_anonymized(username):
-            # Only if it looks like a username (appears in /p/ context or title with parens)
-            if f'/p/{username}' in content or f'title="{username} (' in content:
-                usernames.add(username)
+        # Only if it looks like a username (appears in /p/ context or title with parens)
+        if (
+            len(username) > 1
+            and not is_already_anonymized(username)
+            and (f"/p/{username}" in content or f'title="{username} (' in content)
+        ):
+            usernames.add(username)
 
     # Pattern: >username (Real Name)</a> - username with real name in link text
     # Use [^<]+ to match everything until the closing tag (handles nested parens)
-    for match in re.finditer(r'>([a-zA-Z0-9_-]+) \([^<]+\)</a>', content):
+    for match in re.finditer(r">([a-zA-Z0-9_-]+) \([^<]+\)</a>", content):
         username = match.group(1)
         if not is_already_anonymized(username):
             usernames.add(username)
@@ -155,7 +161,9 @@ def extract_usernames_from_html(content: str) -> Set[str]:
     return usernames
 
 
-def extract_usernames_from_json(content: str, filename: str) -> Tuple[Set[str], Set[str], Set[str], Set[str]]:
+def extract_usernames_from_json(
+    content: str, filename: str
+) -> tuple[set[str], set[str], set[str], set[str]]:
     """Extract usernames, GitHub IDs, GitHub usernames, and real names from JSON content."""
     usernames = set()
     github_ids = set()
@@ -201,7 +209,7 @@ def extract_usernames_from_json(content: str, filename: str) -> Tuple[Set[str], 
                         usernames.add(value)
 
         # REST response with GitHub username
-        if "username" in data and data["username"]:
+        if data.get("username"):
             value = data["username"]
             if not is_already_anonymized(value):
                 github_usernames.add(value)
@@ -211,10 +219,13 @@ def extract_usernames_from_json(content: str, filename: str) -> Tuple[Set[str], 
         stem = Path(filename).stem
         for suffix in ("_graphql", "_rest"):
             if stem.endswith(suffix):
-                username = stem[:-len(suffix)]
-                if username and not username.startswith("nonexistent"):
-                    if not is_already_anonymized(username):
-                        usernames.add(username)
+                username = stem[: -len(suffix)]
+                if (
+                    username
+                    and not username.startswith("nonexistent")
+                    and not is_already_anonymized(username)
+                ):
+                    usernames.add(username)
                 break
 
         # Also check search_ prefix in filename (people-directory search fixtures)
@@ -241,77 +252,51 @@ def anonymize_html(content: str, anonymizer: Anonymizer) -> str:
         fake_username = anonymizer.get_fake_username(username)
 
         # Replace href="/p/username/"
-        result = re.sub(
-            rf'href="/p/{re.escape(username)}/"',
-            f'href="/p/{fake_username}/"',
-            result
-        )
+        result = re.sub(rf'href="/p/{re.escape(username)}/"', f'href="/p/{fake_username}/"', result)
 
         # Replace href="/p/username"
-        result = re.sub(
-            rf'href="/p/{re.escape(username)}"',
-            f'href="/p/{fake_username}"',
-            result
-        )
+        result = re.sub(rf'href="/p/{re.escape(username)}"', f'href="/p/{fake_username}"', result)
 
         # Replace >username</a> in user links
-        result = re.sub(
-            rf'>({re.escape(username)})</a>',
-            f'>{fake_username}</a>',
-            result
-        )
+        result = re.sub(rf">({re.escape(username)})</a>", f">{fake_username}</a>", result)
 
         # Replace title="username (Real Name)" - anonymize both username and real name
         # Use [^"]+ to handle nested parentheses
         result = re.sub(
-            rf'title="{re.escape(username)} \([^"]+\)"',
-            f'title="{fake_username}"',
-            result
+            rf'title="{re.escape(username)} \([^"]+\)"', f'title="{fake_username}"', result
         )
 
         # Replace title="username" (simple)
-        result = re.sub(
-            rf'title="{re.escape(username)}"',
-            f'title="{fake_username}"',
-            result
-        )
+        result = re.sub(rf'title="{re.escape(username)}"', f'title="{fake_username}"', result)
 
         # Replace >username (Real Name)</a> - anonymize username and real name in link text
         # Use [^<]+ to handle nested parentheses
-        result = re.sub(
-            rf'>{re.escape(username)} \([^<]+\)</a>',
-            f'>{fake_username}</a>',
-            result
-        )
+        result = re.sub(rf">{re.escape(username)} \([^<]+\)</a>", f">{fake_username}</a>", result)
 
         # Replace "Log Out username" patterns
-        result = re.sub(
-            rf'Log Out {re.escape(username)}',
-            f'Log Out {fake_username}',
-            result
-        )
+        result = re.sub(rf"Log Out {re.escape(username)}", f"Log Out {fake_username}", result)
 
     return result
 
 
-def extract_usernames_from_markdown(content: str) -> Set[str]:
+def extract_usernames_from_markdown(content: str) -> set[str]:
     """Extract usernames from Markdown content."""
     usernames = set()
 
     # Pattern: [username](url) - markdown links
-    for match in re.finditer(r'\[([a-zA-Z0-9_-]+)\]\([^)]+\)', content):
+    for match in re.finditer(r"\[([a-zA-Z0-9_-]+)\]\([^)]+\)", content):
         username = match.group(1)
         if not is_already_anonymized(username):
             usernames.add(username)
 
     # Pattern: @username - mentions
-    for match in re.finditer(r'@([a-zA-Z0-9_-]+)', content):
+    for match in re.finditer(r"@([a-zA-Z0-9_-]+)", content):
         username = match.group(1)
         if not is_already_anonymized(username):
             usernames.add(username)
 
     # Pattern: username in backticks `username`
-    for match in re.finditer(r'`([a-zA-Z0-9_-]+)`', content):
+    for match in re.finditer(r"`([a-zA-Z0-9_-]+)`", content):
         username = match.group(1)
         if not is_already_anonymized(username):
             usernames.add(username)
@@ -334,25 +319,13 @@ def anonymize_markdown(content: str, anonymizer: Anonymizer) -> str:
         fake_username = anonymizer.get_fake_username(username)
 
         # Replace [username](url) - markdown links
-        result = re.sub(
-            rf'\[{re.escape(username)}\](\([^)]+\))',
-            f'[{fake_username}]\\1',
-            result
-        )
+        result = re.sub(rf"\[{re.escape(username)}\](\([^)]+\))", f"[{fake_username}]\\1", result)
 
         # Replace @username - mentions
-        result = re.sub(
-            rf'@{re.escape(username)}(?![a-zA-Z0-9_-])',
-            f'@{fake_username}',
-            result
-        )
+        result = re.sub(rf"@{re.escape(username)}(?![a-zA-Z0-9_-])", f"@{fake_username}", result)
 
         # Replace `username` - backticks
-        result = re.sub(
-            rf'`{re.escape(username)}`',
-            f'`{fake_username}`',
-            result
-        )
+        result = re.sub(rf"`{re.escape(username)}`", f"`{fake_username}`", result)
 
     return result
 
@@ -369,13 +342,13 @@ def anonymize_json(content: str, filename: str, anonymizer: Anonymizer) -> str:
             for item in result.get("data", []):
                 fields = item.get("fields", {})
                 # Anonymize username from user.search response
-                if "username" in fields and fields["username"]:
+                if fields.get("username"):
                     real_username = fields["username"]
                     if not is_already_anonymized(real_username):
                         fields["username"] = anonymizer.get_fake_username(real_username)
                         modified = True
                 # Anonymize realName from user.search response
-                if "realName" in fields and fields["realName"]:
+                if fields.get("realName"):
                     real_name = fields["realName"]
                     if not is_already_anonymized(real_name):
                         fields["realName"] = anonymizer.get_fake_realname(real_name)
@@ -403,7 +376,7 @@ def anonymize_json(content: str, filename: str, anonymizer: Anonymizer) -> str:
                         modified = True
 
         # REST response with GitHub username
-        if "username" in data and data["username"]:
+        if data.get("username"):
             real_username = data["username"]
             if not is_already_anonymized(real_username):
                 data["username"] = anonymizer.get_fake_github_username(real_username)
@@ -435,7 +408,7 @@ def rename_file_if_needed(filepath: Path, anonymizer: Anonymizer) -> Path:
     # Only for people-directory files that follow the username_suffix pattern
     for file_suffix in ("_graphql", "_rest"):
         if stem.endswith(file_suffix):
-            username_part = stem[:-len(file_suffix)]
+            username_part = stem[: -len(file_suffix)]
             if username_part in anonymizer.username_map:
                 fake_username = anonymizer.username_map[username_part]
                 new_stem = fake_username + file_suffix
@@ -541,9 +514,8 @@ def process_fixtures(dry_run: bool = True, verbose: bool = True, force: bool = F
         if new_path != filepath:
             files_to_rename.append((filepath, new_path))
 
-    if verbose:
-        if modified_count == 0:
-            print("  No files needed content modification")
+    if verbose and modified_count == 0:
+        print("  No files needed content modification")
 
     # Third pass: rename files (after content is modified)
     if verbose:
@@ -561,7 +533,9 @@ def process_fixtures(dry_run: bool = True, verbose: bool = True, force: bool = F
                         print("    (overwriting existing file)")
                     new_path.unlink()
                 else:
-                    print(f"  WARNING: {new_path.name} already exists, skipping (use --force to overwrite)")
+                    print(
+                        f"  WARNING: {new_path.name} already exists, skipping (use --force to overwrite)"
+                    )
                     continue
             old_path.rename(new_path)
 
@@ -585,12 +559,14 @@ def main():
         help="Show what would change without modifying files",
     )
     parser.add_argument(
-        "--force", "-f",
+        "--force",
+        "-f",
         action="store_true",
         help="Overwrite existing files when renaming",
     )
     parser.add_argument(
-        "--quiet", "-q",
+        "--quiet",
+        "-q",
         action="store_true",
         help="Suppress verbose output",
     )

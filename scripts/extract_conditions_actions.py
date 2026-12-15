@@ -16,15 +16,16 @@ Output:
 """
 
 from pathlib import Path
+
 from bs4 import BeautifulSoup
 
 fixtures_dir = Path("tests/fixtures/rules")
 rule_files = sorted(fixtures_dir.glob("rule_*.html"))
 
 for rule_file in rule_files:
-    print(f"\n{'='*70}")
+    print(f"\n{'=' * 70}")
     print(f"File: {rule_file.name}")
-    print('='*70)
+    print("=" * 70)
 
     html = rule_file.read_text()
     soup = BeautifulSoup(html, "lxml")

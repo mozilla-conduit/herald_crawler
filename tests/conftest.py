@@ -84,3 +84,10 @@ def rule_h483_html(load_fixture: Callable[[str], str]) -> str:
 def rule_h507_html(load_fixture: Callable[[str], str]) -> str:
     """Load the H507 rule page fixture."""
     return load_fixture("rules/rule_H507.html")
+
+
+@pytest.fixture
+def rule_h446_html(load_fixture: Callable[[str], str]) -> str:
+    """Load the H446 rule page fixture (an active rule whose only action is "Do nothing.",
+    which parses to an empty actions list)."""
+    return load_fixture("rules/rule_H446.html")

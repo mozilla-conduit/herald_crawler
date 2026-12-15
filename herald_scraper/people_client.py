@@ -1,8 +1,9 @@
 """Client for Mozilla People Directory API."""
+from __future__ import annotations
 
 import logging
 import unicodedata
-from typing import NamedTuple, Optional
+from typing import NamedTuple
 
 import requests
 
@@ -30,9 +31,9 @@ class GitHubResolution(NamedTuple):
     On success, ``reason`` is None.
     """
 
-    username: Optional[str]
-    user_id: Optional[int]
-    reason: Optional[str] = None
+    username: str | None
+    user_id: int | None
+    reason: str | None = None
 
 
 logger = logging.getLogger(__name__)
@@ -174,9 +175,7 @@ class PeopleDirectoryClient:
             Raw JSON response with shape ``{"total", "next", "dinos": [...]}``
         """
         logger.debug(f"Searching profiles for: {query}")
-        response = self._session.get(
-            PMO_SEARCH_SIMPLE_URL, params={"q": query, "w": "all"}
-        )
+        response = self._session.get(PMO_SEARCH_SIMPLE_URL, params={"q": query, "w": "all"})
         self._check_response(response, f"searching profiles for {query}")
         result: dict = response.json()
         return result
@@ -184,8 +183,8 @@ class PeopleDirectoryClient:
     def resolve_github(
         self,
         username: str,
-        expected_bmo_id: Optional[str] = None,
-        expected_real_name: Optional[str] = None,
+        expected_bmo_id: str | None = None,
+        expected_real_name: str | None = None,
     ) -> GitHubResolution:
         """Resolve Phabricator username to GitHub username and user ID.
 
@@ -254,22 +253,16 @@ class PeopleDirectoryClient:
                     f"PMO profile for {username} (PMO={canonical_name}) "
                     f"has no linked GitHub identity"
                 )
-                return GitHubResolution(
-                    username=None, user_id=None, reason="no_github_linked"
-                )
+                return GitHubResolution(username=None, user_id=None, reason="no_github_linked")
             logger.debug(f"No PMO profile found for: {username}")
-            return GitHubResolution(
-                username=None, user_id=None, reason="pmo_profile_not_found"
-            )
+            return GitHubResolution(username=None, user_id=None, reason="pmo_profile_not_found")
 
         # Convert ID string to int
         try:
             github_user_id = int(github_id)
         except ValueError:
             logger.warning(f"Invalid GitHub ID format: {github_id}")
-            return GitHubResolution(
-                username=None, user_id=None, reason="github_id_invalid"
-            )
+            return GitHubResolution(username=None, user_id=None, reason="github_id_invalid")
 
         # Optional BMO id cross-check. Ensures the PMO profile we resolved
         # actually belongs to the Phabricator user we started from — catches
@@ -291,9 +284,7 @@ class PeopleDirectoryClient:
                     f"BMO id mismatch for {username} (PMO={canonical_name}): "
                     f"phabricator={expected_bmo_id!r} pmo={actual_bmo_id!r}"
                 )
-                return GitHubResolution(
-                    username=None, user_id=None, reason="bmo_id_mismatch"
-                )
+                return GitHubResolution(username=None, user_id=None, reason="bmo_id_mismatch")
 
         # Step 2: Get GitHub username from ID
         rest_response = self.get_github_username_by_id(github_id)
@@ -310,9 +301,9 @@ class PeopleDirectoryClient:
         self,
         search_response: dict,
         phab_username: str,
-        expected_bmo_id: Optional[str],
-        expected_real_name: Optional[str],
-    ) -> Optional[str]:
+        expected_bmo_id: str | None,
+        expected_real_name: str | None,
+    ) -> str | None:
         """Run the four matching strategies against one search response.
 
         Returns the canonical PMO ``primary_username`` of the first matching
@@ -329,7 +320,7 @@ class PeopleDirectoryClient:
 
     def _find_username_by_bmo_id(
         self, search_response: dict, expected_bmo_id: str
-    ) -> Optional[str]:
+    ) -> str | None:
         """Pick the dino from a search response whose PMO profile carries
         ``expected_bmo_id``.
 
@@ -349,13 +340,11 @@ class PeopleDirectoryClient:
             bmo_response = self.get_bugzilla_id(candidate)
             candidate_bmo_id = extract_bugzilla_id(bmo_response)
             if candidate_bmo_id and candidate_bmo_id == expected_bmo_id:
-                logger.info(
-                    f"BMO id match: PMO username={candidate!r} bmo_id={expected_bmo_id!r}"
-                )
+                logger.info(f"BMO id match: PMO username={candidate!r} bmo_id={expected_bmo_id!r}")
                 return str(candidate)
         return None
 
-    def resolve_github_username(self, username: str) -> Optional[str]:
+    def resolve_github_username(self, username: str) -> str | None:
         """Resolve Phabricator username to GitHub username.
 
         Convenience method that only returns the username.
@@ -369,7 +358,7 @@ class PeopleDirectoryClient:
         return self.resolve_github(username).username
 
 
-def extract_github_id(response: dict) -> Optional[str]:
+def extract_github_id(response: dict) -> str | None:
     """Extract GitHub ID from GraphQL response.
 
     Args:
@@ -402,13 +391,13 @@ def extract_github_id(response: dict) -> Optional[str]:
         if not github_id_obj:
             return None
 
-        value: Optional[str] = github_id_obj.get("value")
+        value: str | None = github_id_obj.get("value")
         return value
     except (KeyError, TypeError, AttributeError):
         return None
 
 
-def extract_bugzilla_id(response: dict) -> Optional[str]:
+def extract_bugzilla_id(response: dict) -> str | None:
     """Extract Bugzilla account ID from a ``GetBugzillaId`` GraphQL response.
 
     The field lives at ``data.profile.identities.bugzillaMozillaOrgId.value``
@@ -430,13 +419,13 @@ def extract_bugzilla_id(response: dict) -> Optional[str]:
             return None
         identities = profile.get("identities") or {}
         bmo = identities.get("bugzillaMozillaOrgId") or {}
-        value: Optional[str] = bmo.get("value")
+        value: str | None = bmo.get("value")
         return value
     except (KeyError, TypeError, AttributeError):
         return None
 
 
-def extract_github_username(response: dict) -> Optional[str]:
+def extract_github_username(response: dict) -> str | None:
     """Extract GitHub username from REST response.
 
     Args:
@@ -451,7 +440,7 @@ def extract_github_username(response: dict) -> Optional[str]:
         >>> extract_github_username({})
         None
     """
-    username: Optional[str] = response.get("username")
+    username: str | None = response.get("username")
     return username
 
 
@@ -468,7 +457,7 @@ def _profile_not_found(graphql_response: dict) -> bool:
     return data.get("profile") is None
 
 
-def find_username_by_email_local_part(response: dict, phab_username: str) -> Optional[str]:
+def find_username_by_email_local_part(response: dict, phab_username: str) -> str | None:
     """Find the ``username`` of a dino whose ``primaryEmail`` local part
     (everything before the ``@``) equals ``phab_username``, case-insensitive.
 
@@ -506,7 +495,7 @@ def find_username_by_email_local_part(response: dict, phab_username: str) -> Opt
     return None
 
 
-def find_username_by_real_name(response: dict, real_name: str) -> Optional[str]:
+def find_username_by_real_name(response: dict, real_name: str) -> str | None:
     """Find the ``primary_username`` from a search response whose dino has
     a ``firstName + " " + lastName`` matching ``real_name`` (case-insensitive,
     whitespace-collapsed, accent-folded).
@@ -582,7 +571,7 @@ def _fold_name(s: str) -> str:
     return " ".join(stripped.split()).lower()
 
 
-def find_username_case_insensitive(response: dict, query: str) -> Optional[str]:
+def find_username_case_insensitive(response: dict, query: str) -> str | None:
     """Find the primary_username from a search response that matches ``query``
     case-insensitively.
 

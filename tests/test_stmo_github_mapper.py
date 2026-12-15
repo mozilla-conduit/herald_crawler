@@ -1,6 +1,7 @@
 """Tests for StmoGitHubMapper."""
+from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -21,7 +22,7 @@ def staff_row(
     github_id: Any = None,
     bugzilla_email: Any = None,
     bugzilla_id: Any = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Build one row as returned by the staff members query."""
     return {
         "email": email,
@@ -147,9 +148,7 @@ class TestStmoGitHubMapperFetchAllUsers:
 
         assert mapper.fetch_all_users() == {}
         # The row is still reachable by its username.
-        assert mapper.user_for_username("userone") == GitHubUser(
-            username="gh-one", user_id=1
-        )
+        assert mapper.user_for_username("userone") == GitHubUser(username="gh-one", user_id=1)
 
     def test_normalizes_case_and_whitespace(
         self, mapper: StmoGitHubMapper, mock_stmo_client: MagicMock
@@ -225,9 +224,7 @@ class TestStmoGitHubMapperBugzillaKeys:
         return StmoGitHubMapper(mock_stmo_client)
 
     def test_user_for_bugzilla_id(self, populated: StmoGitHubMapper) -> None:
-        assert populated.user_for_bugzilla_id("219880") == GitHubUser(
-            username="gh-one", user_id=1
-        )
+        assert populated.user_for_bugzilla_id("219880") == GitHubUser(username="gh-one", user_id=1)
 
     def test_user_for_bugzilla_id_ignores_a_trailing_zero_decimal(
         self, populated: StmoGitHubMapper
@@ -259,27 +256,19 @@ class TestStmoGitHubMapperBugzillaKeys:
         ]
         mapper = StmoGitHubMapper(mock_stmo_client)
 
-        assert mapper.user_for_bugzilla_id("219880") == GitHubUser(
-            username="gh-one", user_id=1
-        )
+        assert mapper.user_for_bugzilla_id("219880") == GitHubUser(username="gh-one", user_id=1)
 
-    def test_bugzilla_email_resolves_like_the_ldap_one(
-        self, populated: StmoGitHubMapper
-    ) -> None:
+    def test_bugzilla_email_resolves_like_the_ldap_one(self, populated: StmoGitHubMapper) -> None:
         expected = GitHubUser(username="gh-one", user_id=1)
         assert populated.user_for_email("bugzilla-one@example.org") == expected
         assert populated.user_for_email("userone@example.com") == expected
 
-    def test_bugzilla_email_widens_the_local_part_index(
-        self, populated: StmoGitHubMapper
-    ) -> None:
+    def test_bugzilla_email_widens_the_local_part_index(self, populated: StmoGitHubMapper) -> None:
         assert populated.user_for_local_part("bugzilla-one") == GitHubUser(
             username="gh-one", user_id=1
         )
 
-    def test_non_email_bugzilla_value_is_dropped(
-        self, mock_stmo_client: MagicMock
-    ) -> None:
+    def test_non_email_bugzilla_value_is_dropped(self, mock_stmo_client: MagicMock) -> None:
         mock_stmo_client.run_query.return_value = [
             staff_row(
                 email="userone@example.com",
@@ -306,16 +295,10 @@ class TestStmoGitHubMapperLookup:
         return StmoGitHubMapper(mock_stmo_client)
 
     def test_user_for_username(self, populated: StmoGitHubMapper) -> None:
-        assert populated.user_for_username("phabone") == GitHubUser(
-            username="gh-one", user_id=1
-        )
+        assert populated.user_for_username("phabone") == GitHubUser(username="gh-one", user_id=1)
 
-    def test_user_for_username_is_case_insensitive(
-        self, populated: StmoGitHubMapper
-    ) -> None:
-        assert populated.user_for_username(" PhabOne ") == GitHubUser(
-            username="gh-one", user_id=1
-        )
+    def test_user_for_username_is_case_insensitive(self, populated: StmoGitHubMapper) -> None:
+        assert populated.user_for_username(" PhabOne ") == GitHubUser(username="gh-one", user_id=1)
 
     def test_user_for_unknown_username(self, populated: StmoGitHubMapper) -> None:
         assert populated.user_for_username("nobody") is None
@@ -346,9 +329,7 @@ class TestStmoGitHubMapperLookup:
         assert mock_stmo_client.run_query.call_count == 0
 
     def test_user_for_local_part(self, populated: StmoGitHubMapper) -> None:
-        assert populated.user_for_local_part("usertwo") == GitHubUser(
-            username="gh-two", user_id=2
-        )
+        assert populated.user_for_local_part("usertwo") == GitHubUser(username="gh-two", user_id=2)
 
     def test_user_for_unknown_local_part(self, populated: StmoGitHubMapper) -> None:
         assert populated.user_for_local_part("nobody") is None
@@ -381,6 +362,4 @@ class TestStmoGitHubMapperLookup:
         ]
         mapper = StmoGitHubMapper(mock_stmo_client)
 
-        assert mapper.user_for_local_part("userone") == GitHubUser(
-            username="gh-one", user_id=1
-        )
+        assert mapper.user_for_local_part("userone") == GitHubUser(username="gh-one", user_id=1)

@@ -1,34 +1,36 @@
 """Tests for HeraldCrawler."""
+from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import List
 from unittest.mock import Mock
 
-
 from herald_scraper.client import HeraldClient
+from herald_scraper.crawler import (
+    HeraldCrawler,
+    _deduplicate_rule_ids,
+    _sort_rule_ids,
+    atomic_write_json,
+    load_existing_output,
+    load_manual_github_mapping,
+)
+from herald_scraper.models import (
+    Action,
+    Condition,
+    GitHubUser,
+    Group,
+    HeraldRulesOutput,
+    Metadata,
+    Reviewer,
+    Rule,
+    ScrapeStatus,
+    UnresolvedUser,
+)
 from herald_scraper.people_client import GitHubResolution
 from herald_scraper.resolvers import (
     StmoGitHubMapper,
     StmoGroupCollector,
     extract_group_slugs_from_rules,
-)
-from herald_scraper.crawler import (
-    HeraldCrawler,
-    _sort_rule_ids,
-    _deduplicate_rule_ids,
-    load_existing_output,
-    load_manual_github_mapping,
-    atomic_write_json,
-)
-from herald_scraper.models import (
-    Rule,
-    Group,
-    GitHubUser,
-    HeraldRulesOutput,
-    Metadata,
-    ScrapeStatus,
-    UnresolvedUser,
 )
 
 
@@ -335,6 +337,176 @@ class TestExtractRules:
         assert mock_client.fetch_rule.call_count == 2
 
 
+class TestExtractRulesWithFailures:
+    """Tests for which rules extract_rules_with_failures keeps vs. drops (bug 2104336)."""
+
+    @staticmethod
+    def _rule(rule_id: str, status: str, actions: list[Action]) -> Rule:
+        return Rule(
+            id=rule_id,
+            name=f"Rule {rule_id}",
+            author="existing@example.com",
+            status=status,
+            type="differential-revision",
+            actions=actions,
+        )
+
+    def test_do_nothing_rule_is_exported_end_to_end(self, rule_h446_html: str) -> None:
+        """A real "Do nothing." rule fixture is fetched, parsed, and exported with no
+        actions (the "Do nothing." item is understood but not exported as an Action)."""
+        mock_client = Mock(spec=HeraldClient)
+        mock_client.fetch_rule.return_value = rule_h446_html
+
+        crawler = HeraldCrawler(client=mock_client)
+        rules, failed_ids = crawler.extract_rules_with_failures(["H446"])
+
+        assert failed_ids == set()
+        assert [rule.id for rule in rules] == ["H446"]
+        assert rules[0].status == "active"
+        assert rules[0].actions == []
+
+    def test_rule_with_no_reviewers_is_exported_with_actions_intact(self) -> None:
+        """A rule whose only action is "Do nothing." (parsed to an empty actions list)
+        is exported, not dropped."""
+        mock_client = Mock(spec=HeraldClient)
+        crawler = HeraldCrawler(client=mock_client)
+        do_nothing_rule = self._rule("H452", "active", [])
+        crawler.extract_rule = Mock(return_value=do_nothing_rule)  # type: ignore[method-assign]
+
+        rules, failed_ids = crawler.extract_rules_with_failures(["H452"])
+
+        assert failed_ids == set()
+        assert [rule.id for rule in rules] == ["H452"]
+        assert rules[0].actions == []
+
+    def test_disabled_rule_is_skipped_not_counted_as_failure(self) -> None:
+        """Disabled remains the one exclusion in extract_rules_with_failures."""
+        mock_client = Mock(spec=HeraldClient)
+        crawler = HeraldCrawler(client=mock_client)
+        disabled_rule = self._rule(
+            "H100",
+            "disabled",
+            [Action(type="add-reviewers", reviewers=[Reviewer(target="some-reviewers")])],
+        )
+        crawler.extract_rule = Mock(return_value=disabled_rule)  # type: ignore[method-assign]
+
+        rules, failed_ids = crawler.extract_rules_with_failures(["H100"])
+
+        assert rules == []
+        assert failed_ids == set()
+
+    def test_excluded_rules_are_counted_by_reason(self, caplog) -> None:
+        """A summary log line reports how many rules were excluded, and why."""
+        import logging
+
+        mock_client = Mock(spec=HeraldClient)
+        crawler = HeraldCrawler(client=mock_client)
+        rules_by_id = {
+            "H100": self._rule("H100", "disabled", []),
+            "H101": self._rule("H101", "disabled", []),
+            "H452": self._rule("H452", "active", []),
+        }
+        crawler.extract_rule = Mock(  # type: ignore[method-assign]
+            side_effect=lambda rule_id: rules_by_id[rule_id]
+        )
+
+        with caplog.at_level(logging.INFO):
+            rules, failed_ids = crawler.extract_rules_with_failures(["H100", "H101", "H452"])
+
+        assert [rule.id for rule in rules] == ["H452"]
+        assert failed_ids == set()
+        summary_lines = [
+            record.message for record in caplog.records if "Excluded" in record.message
+        ]
+        assert len(summary_lines) == 1
+        assert "2 disabled" in summary_lines[0]
+
+    def test_rule_parse_error_is_reported_as_a_failed_id(self, caplog) -> None:
+        """A `RuleParseError` is routed through the existing `failed_ids` path.
+
+        Bug 2083573 Phase 10 raises `RuleParseError` for an unrecognised
+        conditions header or zero condition items; it must be reported the
+        same way as a network error (not exported, not silently dropped),
+        reusing the existing mechanism rather than inventing a parallel one.
+        """
+        import logging
+
+        from herald_scraper.exceptions import RuleParseError
+
+        mock_client = Mock(spec=HeraldClient)
+        crawler = HeraldCrawler(client=mock_client)
+        crawler.extract_rule = Mock(  # type: ignore[method-assign]
+            side_effect=RuleParseError("H999", "no recognised conditions header")
+        )
+
+        with caplog.at_level(logging.ERROR):
+            rules, failed_ids = crawler.extract_rules_with_failures(["H999"])
+
+        assert rules == []
+        assert failed_ids == {"H999"}
+        assert any("H999" in record.message for record in caplog.records)
+
+
+class TestWarnOnDanglingHeraldRuleReferences:
+    """Tests for the non-fatal warning when a herald-rule condition's target is absent."""
+
+    @staticmethod
+    def _rule(rule_id: str, conditions: list[Condition] | None = None) -> Rule:
+        return Rule(
+            id=rule_id,
+            name=f"Rule {rule_id}",
+            author="existing@example.com",
+            status="active",
+            type="differential-revision",
+            conditions=conditions or [],
+        )
+
+    def test_warns_when_target_is_absent(self, caplog) -> None:
+        import logging
+
+        referencing = self._rule(
+            "H239",
+            conditions=[Condition(type="herald-rule", operator="matches", value=["H452"])],
+        )
+
+        with caplog.at_level(logging.WARNING):
+            HeraldCrawler._warn_on_dangling_herald_rule_references([referencing])
+
+        warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+        assert len(warnings) == 1
+        assert "H239" in warnings[0]
+        assert "H452" in warnings[0]
+
+    def test_no_warning_when_target_is_present(self, caplog) -> None:
+        import logging
+
+        referencing = self._rule(
+            "H239",
+            conditions=[Condition(type="herald-rule", operator="matches", value=["H452"])],
+        )
+        target = self._rule("H452")
+
+        with caplog.at_level(logging.WARNING):
+            HeraldCrawler._warn_on_dangling_herald_rule_references([referencing, target])
+
+        warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+        assert warnings == []
+
+    def test_no_warning_for_non_herald_rule_conditions(self, caplog) -> None:
+        import logging
+
+        rule = self._rule(
+            "H420",
+            conditions=[Condition(type="repository", operator="is-any-of", value=["H452"])],
+        )
+
+        with caplog.at_level(logging.WARNING):
+            HeraldCrawler._warn_on_dangling_herald_rule_references([rule])
+
+        warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+        assert warnings == []
+
+
 class TestExtractAllRules:
     """Tests for extracting all rules."""
 
@@ -397,7 +569,7 @@ class TestExtractAllRules:
         mock_client.fetch_page.return_value = last_page_html
         mock_client.fetch_rule.side_effect = [rule_h420_html, rule_h422_html]
 
-        progress_calls: List[tuple] = []
+        progress_calls: list[tuple] = []
 
         def progress_callback(current: int, total: int, message: str) -> None:
             progress_calls.append((current, total, message))
@@ -476,6 +648,41 @@ class TestLoadExistingOutput:
         assert user1.username == "user1-gh"
         assert user1.user_id == 12345
 
+    def test_load_output_without_condition_mode_defaults_to_all(self, tmp_path: Path) -> None:
+        """A pre-Phase-10 export has no `condition_mode` key on its rules.
+
+        Phase 4.5 resume (`--input`) must still load it: `Rule.condition_mode`
+        defaults to "all" when the field is absent, rather than failing
+        validation. Any real ANY-mode rule gets overwritten with its correct
+        mode on the same run, since every rule is re-fetched regardless.
+        """
+        pre_phase_10_data = {
+            "rules": [
+                {
+                    "id": "H420",
+                    "name": "Test Rule",
+                    "author": "test@example.com",
+                    "status": "active",
+                    "type": "differential-revision",
+                    "conditions": [],
+                    "actions": [],
+                }
+            ],
+            "groups": {},
+            "github_users": {},
+            "unresolved_users": [],
+        }
+
+        file_path = tmp_path / "pre_phase_10_output.json"
+        with open(file_path, "w") as f:
+            json.dump(pre_phase_10_data, f)
+
+        result = load_existing_output(file_path)
+
+        assert result is not None
+        assert len(result.rules) == 1
+        assert result.rules[0].condition_mode == "all"
+
     def test_load_invalid_json(self, tmp_path: Path) -> None:
         """Test loading an invalid JSON file."""
         file_path = tmp_path / "invalid.json"
@@ -511,16 +718,12 @@ class TestLoadManualGithubMapping:
         assert mapping["alice"].user_id == 42
 
     def test_string_shorthand(self, tmp_path: Path) -> None:
-        mapping = load_manual_github_mapping(
-            self._write(tmp_path, {"bob": "bob-gh"})
-        )
+        mapping = load_manual_github_mapping(self._write(tmp_path, {"bob": "bob-gh"}))
         assert mapping["bob"].username == "bob-gh"
         assert mapping["bob"].user_id is None
 
     def test_user_id_only(self, tmp_path: Path) -> None:
-        mapping = load_manual_github_mapping(
-            self._write(tmp_path, {"carol": {"user_id": 7}})
-        )
+        mapping = load_manual_github_mapping(self._write(tmp_path, {"carol": {"user_id": 7}}))
         assert mapping["carol"].username is None
         assert mapping["carol"].user_id == 7
 
@@ -710,7 +913,9 @@ class TestResumeFromExistingOutput:
 
         mock_client = Mock(spec=HeraldClient)
         mock_client.base_url = "https://phabricator.example.com"
-        mock_client.fetch_listing.return_value = '<html><body><a href="/H420">H420</a></body></html>'
+        mock_client.fetch_listing.return_value = (
+            '<html><body><a href="/H420">H420</a></body></html>'
+        )
         mock_client.fetch_rule.side_effect = requests.RequestException("boom")
 
         crawler = HeraldCrawler(client=mock_client)
@@ -749,7 +954,9 @@ class TestResumeFromExistingOutput:
 
         mock_client = Mock(spec=HeraldClient)
         mock_client.base_url = "https://phabricator.example.com"
-        mock_client.fetch_listing.return_value = '<html><body><a href="/H420">H420</a></body></html>'
+        mock_client.fetch_listing.return_value = (
+            '<html><body><a href="/H420">H420</a></body></html>'
+        )
         mock_client.fetch_rule.return_value = "<html><body></body></html>"
 
         crawler = HeraldCrawler(client=mock_client)
@@ -1008,7 +1215,9 @@ class TestGroupCollectionViaStmo:
         """A crawler whose listing yields a single rule page."""
         mock_client = Mock(spec=HeraldClient)
         mock_client.base_url = "https://phabricator.example.com"
-        mock_client.fetch_listing.return_value = '<html><body><a href="/H420">H420</a></body></html>'
+        mock_client.fetch_listing.return_value = (
+            '<html><body><a href="/H420">H420</a></body></html>'
+        )
         mock_client.fetch_rule.return_value = rule_h420_html
         return HeraldCrawler(client=mock_client)
 
@@ -1099,6 +1308,7 @@ class TestGroupCollectionViaStmo:
         assert output.metadata.scrape_status is not None
         assert output.metadata.scrape_status.groups_complete is False
 
+
 class TestGithubResolutionWithoutPmoCookie:
     """GitHub resolution runs even with no People Directory client."""
 
@@ -1106,7 +1316,9 @@ class TestGithubResolutionWithoutPmoCookie:
     def _crawler(rule_h420_html: str) -> HeraldCrawler:
         mock_client = Mock(spec=HeraldClient)
         mock_client.base_url = "https://phabricator.example.com"
-        mock_client.fetch_listing.return_value = '<html><body><a href="/H420">H420</a></body></html>'
+        mock_client.fetch_listing.return_value = (
+            '<html><body><a href="/H420">H420</a></body></html>'
+        )
         mock_client.fetch_rule.return_value = rule_h420_html
         return HeraldCrawler(client=mock_client)
 
@@ -1155,7 +1367,9 @@ class TestGithubResolutionViaStmoMap:
     def _crawler(rule_h420_html: str) -> HeraldCrawler:
         mock_client = Mock(spec=HeraldClient)
         mock_client.base_url = "https://phabricator.example.com"
-        mock_client.fetch_listing.return_value = '<html><body><a href="/H420">H420</a></body></html>'
+        mock_client.fetch_listing.return_value = (
+            '<html><body><a href="/H420">H420</a></body></html>'
+        )
         mock_client.fetch_rule.return_value = rule_h420_html
         return HeraldCrawler(client=mock_client)
 
@@ -1173,9 +1387,7 @@ class TestGithubResolutionViaStmoMap:
         mapper = Mock(spec=StmoGitHubMapper)
         mapper.user_for_username.return_value = None
         mapper.user_for_email.side_effect = lambda email: as_user(by_email.get(email))
-        mapper.user_for_local_part.side_effect = lambda part: as_user(
-            by_local_part.get(part)
-        )
+        mapper.user_for_local_part.side_effect = lambda part: as_user(by_local_part.get(part))
         mapper.user_for_bugzilla_id.return_value = None
         return mapper
 

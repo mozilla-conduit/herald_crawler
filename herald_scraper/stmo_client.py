@@ -5,11 +5,12 @@ Authentication matches ``stmo-cli`` (https://github.com/mozilla/stmo-cli):
 an ``Authorization: Key <api_key>`` header, with the key taken from
 ``REDASH_API_KEY`` and the instance from ``REDASH_URL``.
 """
+from __future__ import annotations
 
 import logging
 import os
 import time
-from typing import Any, Dict, List, Optional, Union
+from typing import Any
 from urllib.parse import urlparse
 
 import requests
@@ -51,7 +52,7 @@ class StmoClient:
     def __init__(
         self,
         api_key: str,
-        data_source: Union[int, str] = DEFAULT_DATA_SOURCE,
+        data_source: int | str = DEFAULT_DATA_SOURCE,
         base_url: str = DEFAULT_STMO_URL,
         timeout: float = 30.0,
         poll_interval: float = 2.0,
@@ -82,8 +83,7 @@ class StmoClient:
         parsed = urlparse(base_url)
         if not parsed.scheme or not parsed.netloc:
             raise ValueError(
-                f"Invalid base_url: '{base_url}'. "
-                f"Must be a complete URL (e.g., {DEFAULT_STMO_URL})"
+                f"Invalid base_url: '{base_url}'. Must be a complete URL (e.g., {DEFAULT_STMO_URL})"
             )
 
         if isinstance(data_source, str) and not data_source.strip():
@@ -94,7 +94,7 @@ class StmoClient:
         self.timeout = timeout
         self.poll_interval = poll_interval
         self.poll_timeout = poll_timeout
-        self._data_source_id: Optional[int] = None
+        self._data_source_id: int | None = None
         self._session = requests.Session()
         self._session.headers["User-Agent"] = user_agent
         self._session.headers["Authorization"] = f"Key {api_key}"
@@ -102,11 +102,11 @@ class StmoClient:
     @classmethod
     def from_environment(
         cls,
-        api_key: Optional[str] = None,
-        data_source: Optional[Union[int, str]] = None,
-        base_url: Optional[str] = None,
+        api_key: str | None = None,
+        data_source: int | str | None = None,
+        base_url: str | None = None,
         **kwargs: Any,
-    ) -> "StmoClient":
+    ) -> StmoClient:
         """Build a client from explicit values, falling back to the environment.
 
         Reads ``REDASH_API_KEY`` and ``REDASH_URL`` using the same variable
@@ -161,23 +161,19 @@ class StmoClient:
                 return self._data_source_id
 
         names = ", ".join(sorted(repr(str(s.get("name"))) for s in available)) or "none"
-        raise StmoError(
-            f"No STMO data source named {self.data_source!r}. Available: {names}"
-        )
+        raise StmoError(f"No STMO data source named {self.data_source!r}. Available: {names}")
 
-    def list_data_sources(self) -> List[Dict[str, Any]]:
+    def list_data_sources(self) -> list[dict[str, Any]]:
         """List the data sources the API key can see."""
-        response = self._session.get(
-            f"{self.base_url}/api/data_sources", timeout=self.timeout
-        )
+        response = self._session.get(f"{self.base_url}/api/data_sources", timeout=self.timeout)
         body = self._decode_body(response, "/api/data_sources")
         if not isinstance(body, list):
             raise StmoError(f"STMO returned unexpected data source list: {type(body).__name__}")
         return [source for source in body if isinstance(source, dict)]
 
     def run_query(
-        self, sql: str, parameters: Optional[Dict[str, Any]] = None
-    ) -> List[Dict[str, Any]]:
+        self, sql: str, parameters: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
         """
         Run ad-hoc SQL and return its rows.
 
@@ -196,11 +192,9 @@ class StmoClient:
         result_id = self._await_result_id(job)
         return self._fetch_rows(result_id)
 
-    def _start_query(
-        self, sql: str, parameters: Optional[Dict[str, Any]]
-    ) -> Dict[str, Any]:
+    def _start_query(self, sql: str, parameters: dict[str, Any] | None) -> dict[str, Any]:
         """Submit the SQL and return the job Redash created for it."""
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "query": sql,
             "data_source_id": self.resolve_data_source_id(),
             "max_age": 0,
@@ -216,7 +210,7 @@ class StmoClient:
             raise StmoError(f"STMO did not return a job for the query: {response}")
         return job
 
-    def _await_result_id(self, job: Dict[str, Any]) -> int:
+    def _await_result_id(self, job: dict[str, Any]) -> int:
         """Poll a job until it succeeds, returning its query result ID.
 
         Cancels the job on timeout so it doesn't keep occupying a slot on
@@ -255,7 +249,7 @@ class StmoClient:
             time.sleep(self.poll_interval)
             job = self._poll_job(job_id)
 
-    def _poll_job(self, job_id: str) -> Dict[str, Any]:
+    def _poll_job(self, job_id: str) -> dict[str, Any]:
         """Fetch the current state of a job."""
         response = self._get(f"/api/jobs/{job_id}")
         job = response.get("job")
@@ -270,7 +264,7 @@ class StmoClient:
         except requests.RequestException as e:
             logger.warning(f"Failed to cancel STMO job {job_id}: {e}")
 
-    def _fetch_rows(self, result_id: int) -> List[Dict[str, Any]]:
+    def _fetch_rows(self, result_id: int) -> list[dict[str, Any]]:
         """Fetch a completed query result and normalize its rows to dicts."""
         response = self._get(f"/api/query_results/{result_id}.json")
         data = response.get("query_result", {}).get("data", {})
@@ -279,27 +273,25 @@ class StmoClient:
         logger.info(f"STMO query returned {len(rows)} rows")
         return rows
 
-    def _get(self, path: str) -> Dict[str, Any]:
+    def _get(self, path: str) -> dict[str, Any]:
         """GET a Redash endpoint and return the decoded JSON body."""
         return retry_on_rate_limit(f"getting {path}", lambda: self._get_once(path))
 
-    def _get_once(self, path: str) -> Dict[str, Any]:
+    def _get_once(self, path: str) -> dict[str, Any]:
         """Make a single GET attempt against a Redash endpoint."""
         response = self._session.get(f"{self.base_url}{path}", timeout=self.timeout)
         return self._decode(response, path)
 
-    def _post(self, path: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
         """POST JSON to a Redash endpoint and return the decoded JSON body."""
         return retry_on_rate_limit(f"posting to {path}", lambda: self._post_once(path, payload))
 
-    def _post_once(self, path: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def _post_once(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
         """Make a single POST attempt against a Redash endpoint."""
-        response = self._session.post(
-            f"{self.base_url}{path}", json=payload, timeout=self.timeout
-        )
+        response = self._session.post(f"{self.base_url}{path}", json=payload, timeout=self.timeout)
         return self._decode(response, path)
 
-    def _decode(self, response: requests.Response, path: str) -> Dict[str, Any]:
+    def _decode(self, response: requests.Response, path: str) -> dict[str, Any]:
         """Turn a Redash response into a dict, raising StmoError on anything else."""
         body = self._decode_body(response, path)
         if not isinstance(body, dict):
@@ -325,7 +317,7 @@ class StmoClient:
             raise StmoError(f"STMO returned a non-JSON response for {path}: {e}") from e
 
 
-def _row_as_dict(row: Any, column_names: List[Optional[str]]) -> Dict[str, Any]:
+def _row_as_dict(row: Any, column_names: list[str | None]) -> dict[str, Any]:
     """Normalize one Redash result row to a column-keyed dict.
 
     Redash usually returns rows as objects already; positional lists are

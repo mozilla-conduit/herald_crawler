@@ -1,4 +1,5 @@
 """Herald crawler for extracting rules from Phabricator."""
+from __future__ import annotations
 
 import json
 import logging
@@ -6,7 +7,7 @@ import os
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Generator, List, Optional, Callable, Set, Tuple, Union
+from typing import Callable, Generator
 from urllib.parse import urlparse
 
 import requests
@@ -17,9 +18,9 @@ from herald_scraper.exceptions import RuleParseError
 from herald_scraper.models import (
     GitHubUser,
     Group,
-    Rule,
     HeraldRulesOutput,
     Metadata,
+    Rule,
     ScrapeStatus,
     UnresolvedUser,
 )
@@ -35,7 +36,7 @@ from herald_scraper.resolvers import (
 logger = logging.getLogger(__name__)
 
 
-def _sort_rule_ids(rule_ids: List[str]) -> List[str]:
+def _sort_rule_ids(rule_ids: list[str]) -> list[str]:
     """
     Sort rule IDs numerically by their ID number.
 
@@ -48,7 +49,7 @@ def _sort_rule_ids(rule_ids: List[str]) -> List[str]:
         Sorted list of rule IDs
     """
 
-    def sort_key(rule_id: str) -> Tuple[int, int, str]:
+    def sort_key(rule_id: str) -> tuple[int, int, str]:
         try:
             return (0, int(rule_id[1:]), rule_id)
         except (ValueError, IndexError):
@@ -57,7 +58,7 @@ def _sort_rule_ids(rule_ids: List[str]) -> List[str]:
     return sorted(rule_ids, key=sort_key)
 
 
-def _deduplicate_rule_ids(rule_ids: List[str]) -> List[str]:
+def _deduplicate_rule_ids(rule_ids: list[str]) -> list[str]:
     """
     Remove duplicate rule IDs while preserving order.
 
@@ -68,7 +69,7 @@ def _deduplicate_rule_ids(rule_ids: List[str]) -> List[str]:
         Deduplicated list preserving first occurrence order
     """
     seen: set[str] = set()
-    unique_ids: List[str] = []
+    unique_ids: list[str] = []
     for rule_id in rule_ids:
         if rule_id not in seen:
             seen.add(rule_id)
@@ -76,7 +77,7 @@ def _deduplicate_rule_ids(rule_ids: List[str]) -> List[str]:
     return unique_ids
 
 
-def load_existing_output(file_path: Union[str, Path]) -> Optional[HeraldRulesOutput]:
+def load_existing_output(file_path: str | Path) -> HeraldRulesOutput | None:
     """
     Load existing Herald rules output from a JSON file.
 
@@ -103,12 +104,12 @@ def load_existing_output(file_path: Union[str, Path]) -> Optional[HeraldRulesOut
     except json.JSONDecodeError as e:
         logger.warning(f"Failed to parse existing output file {path}: {e}")
         return None
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - best-effort load; any failure means "start fresh"
         logger.warning(f"Failed to load existing output file {path}: {e}")
         return None
 
 
-def load_manual_github_mapping(file_path: Union[str, Path]) -> Dict[str, GitHubUser]:
+def load_manual_github_mapping(file_path: str | Path) -> dict[str, GitHubUser]:
     """Load a ``phab_username -> GitHubUser`` override map from JSON.
 
     File format::
@@ -129,18 +130,22 @@ def load_manual_github_mapping(file_path: Union[str, Path]) -> Dict[str, GitHubU
     with open(file_path) as f:
         raw = json.load(f)
     if not isinstance(raw, dict):
-        raise ValueError(
-            f"Manual GitHub mapping at {file_path} must be a JSON object, "
-            f"got {type(raw).__name__}"
+        # ValueError (not TypeError) is intentional here: this validates the
+        # *content* of an external config file, not a Python call's argument
+        # types, and callers/tests key off ValueError.
+        raise ValueError(  # noqa: TRY004
+            f"Manual GitHub mapping at {file_path} must be a JSON object, got {type(raw).__name__}"
         )
 
-    mapping: Dict[str, GitHubUser] = {}
+    mapping: dict[str, GitHubUser] = {}
     for phab_user, entry in raw.items():
         if isinstance(entry, str):
             mapping[phab_user] = GitHubUser(username=entry)
             continue
         if not isinstance(entry, dict):
-            raise ValueError(
+            # Same rationale as above: validating external config content, kept
+            # as ValueError to match the documented/tested contract.
+            raise ValueError(  # noqa: TRY004
                 f"Manual mapping entry for {phab_user!r} must be a string or object, "
                 f"got {type(entry).__name__}"
             )
@@ -155,7 +160,7 @@ def load_manual_github_mapping(file_path: Union[str, Path]) -> Dict[str, GitHubU
     return mapping
 
 
-def atomic_write_json(file_path: Union[str, Path], output: HeraldRulesOutput) -> None:
+def atomic_write_json(file_path: str | Path, output: HeraldRulesOutput) -> None:
     """
     Write output to JSON file atomically.
 
@@ -197,7 +202,7 @@ class HeraldCrawler:
     def __init__(
         self,
         client: HeraldClient,
-        progress_callback: Optional[Callable[[int, int, str], None]] = None,
+        progress_callback: Callable[[int, int, str], None] | None = None,
     ) -> None:
         """
         Initialize the crawler.
@@ -215,17 +220,17 @@ class HeraldCrawler:
     def extract_all_rules(
         self,
         global_only: bool = True,
-        max_rules: Optional[int] = None,
+        max_rules: int | None = None,
         max_pages: int = 100,
         extract_groups: bool = True,
-        max_groups: Optional[int] = None,
-        people_client: Optional[PeopleDirectoryClient] = None,
-        max_users: Optional[int] = None,
-        existing_output: Optional[HeraldRulesOutput] = None,
-        conduit_client: Optional[ConduitClient] = None,
-        manual_github_mapping: Optional[Dict[str, GitHubUser]] = None,
-        stmo_collector: Optional[StmoGroupCollector] = None,
-        stmo_github_mapper: Optional[StmoGitHubMapper] = None,
+        max_groups: int | None = None,
+        people_client: PeopleDirectoryClient | None = None,
+        max_users: int | None = None,
+        existing_output: HeraldRulesOutput | None = None,
+        conduit_client: ConduitClient | None = None,
+        manual_github_mapping: dict[str, GitHubUser] | None = None,
+        stmo_collector: StmoGroupCollector | None = None,
+        stmo_github_mapper: StmoGitHubMapper | None = None,
         resolve_github: bool = True,
     ) -> HeraldRulesOutput:
         """
@@ -263,10 +268,10 @@ class HeraldCrawler:
             HeraldRulesOutput with all extracted rules, groups, and metadata
         """
         # Determine what's already been scraped
-        existing_rule_ids: Set[str] = set()
-        existing_groups: Dict[str, Group] = {}
-        existing_github_users: Dict[str, GitHubUser] = {}
-        existing_rules: List[Rule] = []
+        existing_rule_ids: set[str] = set()
+        existing_groups: dict[str, Group] = {}
+        existing_github_users: dict[str, GitHubUser] = {}
+        existing_rules: list[Rule] = []
 
         if existing_output:
             existing_rule_ids = {rule.id for rule in existing_output.rules}
@@ -303,9 +308,10 @@ class HeraldCrawler:
 
         rules = self._merge_rules(existing_rules, fetched_rules, all_rule_ids, failed_rule_ids)
         rules_complete = not failed_rule_ids
+        self._warn_on_dangling_herald_rule_references(rules)
 
         # Collect group membership if requested
-        groups: Dict[str, Group] = dict(existing_groups)
+        groups: dict[str, Group] = dict(existing_groups)
         groups_complete = True
         if extract_groups and rules:
             if stmo_collector:
@@ -325,8 +331,8 @@ class HeraldCrawler:
             )
 
         # Resolve GitHub usernames and user IDs if people_client provided
-        github_users: Dict[str, GitHubUser] = dict(existing_github_users)
-        unresolved_users: List[UnresolvedUser] = []
+        github_users: dict[str, GitHubUser] = dict(existing_github_users)
+        unresolved_users: list[UnresolvedUser] = []
         github_complete = True
 
         if resolve_github and rules:
@@ -411,19 +417,41 @@ class HeraldCrawler:
         )
 
     @staticmethod
+    def _warn_on_dangling_herald_rule_references(rules: list[Rule]) -> None:
+        """
+        Log a non-fatal warning for each "Another Herald rule matches" reference
+        whose target id is absent from the export.
+
+        Args:
+            rules: The fully merged list of rules about to be returned
+        """
+        rule_ids = {rule.id for rule in rules}
+        for rule in rules:
+            for condition in rule.conditions:
+                if condition.type != "herald-rule":
+                    continue
+                for target_id in condition.value or []:
+                    if target_id not in rule_ids:
+                        logger.warning(
+                            f"Rule {rule.id} has a 'herald-rule' condition referencing "
+                            f"{target_id}, which is absent from the export "
+                            f"(disabled or deleted)"
+                        )
+
+    @staticmethod
     def _merge_rules(
-        existing_rules: List[Rule],
-        fetched_rules: List[Rule],
-        fetched_ids: List[str],
-        failed_ids: Set[str],
-    ) -> List[Rule]:
+        existing_rules: list[Rule],
+        fetched_rules: list[Rule],
+        fetched_ids: list[str],
+        failed_ids: set[str],
+    ) -> list[Rule]:
         """
         Overlay freshly fetched rules onto previously scraped ones.
 
         A rule that was re-fetched replaces its existing copy, keeping its
         original position. A rule the listing no longer offers, or one whose
         fetch failed, keeps its existing copy. A rule that was fetched but no
-        longer qualifies (disabled, or no reviewers) is dropped.
+        longer qualifies (disabled) is dropped.
 
         Args:
             existing_rules: Rules loaded from a previous run
@@ -447,7 +475,7 @@ class HeraldCrawler:
 
     def _fetch_all_listing_pages(
         self, max_pages: int = 100
-    ) -> Generator[Tuple[ListingPageParser, bool], None, None]:
+    ) -> Generator[tuple[ListingPageParser, bool], None, None]:
         """
         Yield ListingPageParser for each page of listing results.
 
@@ -462,7 +490,7 @@ class HeraldCrawler:
             reached_max_pages is True only on the last yield if max_pages was hit.
         """
         page_count = 0
-        next_url: Optional[str] = None
+        next_url: str | None = None
 
         while page_count < max_pages:
             page_count += 1
@@ -486,7 +514,7 @@ class HeraldCrawler:
         # Reached max_pages limit
         yield parser, True
 
-    def extract_rule_ids(self, max_pages: int = 100, max_rules: Optional[int] = None) -> List[str]:
+    def extract_rule_ids(self, max_pages: int = 100, max_rules: int | None = None) -> list[str]:
         """
         Extract all rule IDs from listing pages, following pagination.
 
@@ -497,7 +525,7 @@ class HeraldCrawler:
         Returns:
             List of rule IDs (e.g., ['H417', 'H418', ...])
         """
-        all_rule_ids: List[str] = []
+        all_rule_ids: list[str] = []
 
         for parser, reached_max in self._fetch_all_listing_pages(max_pages):
             page_rule_ids = parser.extract_rule_ids()
@@ -521,8 +549,8 @@ class HeraldCrawler:
         return _sort_rule_ids(unique_ids)
 
     def extract_global_rule_ids(
-        self, max_pages: int = 100, max_rules: Optional[int] = None
-    ) -> List[str]:
+        self, max_pages: int = 100, max_rules: int | None = None
+    ) -> list[str]:
         """
         Extract only global rule IDs from listing pages, following pagination.
 
@@ -533,7 +561,7 @@ class HeraldCrawler:
         Returns:
             List of global rule IDs
         """
-        all_global_rule_ids: List[str] = []
+        all_global_rule_ids: list[str] = []
 
         for parser, reached_max in self._fetch_all_listing_pages(max_pages):
             page_rule_ids = parser.extract_rule_ids()
@@ -557,7 +585,7 @@ class HeraldCrawler:
         unique_ids = _deduplicate_rule_ids(all_global_rule_ids)
         return _sort_rule_ids(unique_ids)
 
-    def extract_rule(self, rule_id: str) -> Optional[Rule]:
+    def extract_rule(self, rule_id: str) -> Rule | None:
         """
         Extract a single rule by ID.
 
@@ -571,7 +599,7 @@ class HeraldCrawler:
         parser = RuleDetailPageParser(html)
         return parser.parse_rule()
 
-    def extract_rules(self, rule_ids: List[str]) -> List[Rule]:
+    def extract_rules(self, rule_ids: list[str]) -> list[Rule]:
         """
         Extract multiple rules by their IDs.
 
@@ -584,12 +612,11 @@ class HeraldCrawler:
         rules, _ = self.extract_rules_with_failures(rule_ids)
         return rules
 
-    def extract_rules_with_failures(self, rule_ids: List[str]) -> Tuple[List[Rule], Set[str]]:
+    def extract_rules_with_failures(self, rule_ids: list[str]) -> tuple[list[Rule], set[str]]:
         """
         Extract multiple rules by their IDs, reporting which ones errored out.
 
-        Rules deliberately left out (disabled, or adding no reviewers) are not
-        failures: they are absent from both return values.
+        Disabled rules are deliberately left out.
 
         Args:
             rule_ids: List of rule IDs to extract
@@ -597,8 +624,9 @@ class HeraldCrawler:
         Returns:
             Tuple of (successfully extracted rules, IDs that could not be fetched or parsed)
         """
-        rules: List[Rule] = []
-        failed_ids: Set[str] = set()
+        rules: list[Rule] = []
+        failed_ids: set[str] = set()
+        excluded_counts: dict[str, int] = {}
         total = len(rule_ids)
 
         for i, rule_id in enumerate(rule_ids):
@@ -611,14 +639,10 @@ class HeraldCrawler:
                     # Skip disabled rules
                     if rule.status.lower() == "disabled":
                         logger.debug(f"Skipping rule {rule_id}: disabled")
+                        excluded_counts["disabled"] = excluded_counts.get("disabled", 0) + 1
                         continue
 
-                    # Only include rules that add at least one reviewer
-                    has_reviewers = any(action.reviewers for action in rule.actions)
-                    if has_reviewers:
-                        rules.append(rule)
-                    else:
-                        logger.debug(f"Skipping rule {rule_id}: no reviewers")
+                    rules.append(rule)
                 else:
                     logger.warning(f"Failed to parse rule {rule_id}")
                     failed_ids.add(rule_id)
@@ -628,8 +652,14 @@ class HeraldCrawler:
             except RuleParseError as e:
                 logger.error(f"Parse error extracting rule {rule_id}: {e}")
                 failed_ids.add(rule_id)
-            except Exception as e:
-                logger.exception(f"Unexpected error extracting rule {rule_id}: {e}")
+            except Exception:
+                logger.exception(f"Unexpected error extracting rule {rule_id}")
                 raise
+
+        if excluded_counts:
+            summary = ", ".join(
+                f"{count} {reason}" for reason, count in sorted(excluded_counts.items())
+            )
+            logger.info(f"Excluded {sum(excluded_counts.values())} rule(s) from export: {summary}")
 
         return rules, failed_ids

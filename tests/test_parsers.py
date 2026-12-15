@@ -1,13 +1,18 @@
 """Tests for Herald page parsers."""
 
-import pytest
-from pathlib import Path
+from __future__ import annotations
 
+from pathlib import Path
+from typing import ClassVar
+
+import pytest
+
+from herald_scraper.exceptions import RuleParseError
 from herald_scraper.parsers import (
     ListingPageParser,
-    RuleDetailPageParser,
-    ProjectPageParser,
     ProjectMembersPageParser,
+    ProjectPageParser,
+    RuleDetailPageParser,
 )
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
@@ -290,19 +295,24 @@ class TestRuleDetailPageParser:
         parser._extract_rule_type()
         author = parser._extract_author()
         is_global = parser.is_global_rule()
-        conditions = parser._extract_conditions()
+        condition_mode, conditions = parser._extract_conditions()
         actions = parser._extract_actions()
 
         # Check basic metadata
         assert rule_id == expected["id"], "Rule ID mismatch"
+        # All six fixtures here use the "When all of these conditions are
+        # met" header (none is among the 8 known ANY-header fixtures), so
+        # this doubles as the ALL-mode regression guard for Phase 10: the
+        # header-matching change must not disturb per-item parsing.
+        assert condition_mode == "all", "Expected ALL-mode conditions for this fixture"
         assert rule_name == expected["name"], "Rule name mismatch"
         # Check author matches expected anonymized value
-        assert (
-            author == expected["author"]
-        ), f"Author mismatch: got '{author}', expected '{expected['author']}'"
-        assert (
-            is_global == expected["is_global"]
-        ), f"is_global mismatch: got {is_global}, expected {expected['is_global']}"
+        assert author == expected["author"], (
+            f"Author mismatch: got '{author}', expected '{expected['author']}'"
+        )
+        assert is_global == expected["is_global"], (
+            f"is_global mismatch: got {is_global}, expected {expected['is_global']}"
+        )
 
         # Check conditions - should have at least one
         assert len(conditions) > 0, "No conditions extracted"
@@ -331,9 +341,9 @@ class TestRuleDetailPageParser:
             all_reviewers.extend([r.target for r in action.reviewers])
 
         for expected_reviewer in expected["reviewers"]:
-            assert (
-                expected_reviewer in all_reviewers
-            ), f"Expected reviewer '{expected_reviewer}' not found. Found: {all_reviewers}"
+            assert expected_reviewer in all_reviewers, (
+                f"Expected reviewer '{expected_reviewer}' not found. Found: {all_reviewers}"
+            )
 
         # Check blocking status
         if expected["blocking"]:
@@ -519,6 +529,232 @@ class TestRuleDetailPageParser:
         assert reviewers[0].blocking is True
         assert reviewers[0].is_group is None
 
+    def test_do_nothing_action_is_not_exported(self):
+        """A "Do nothing." action item yields no Action at all (bug 2083573).
+
+        It must not be dropped by falling through to the generic "unknown"
+        fallback either: that would mislabel an understood, expected action
+        as a parse failure.
+        """
+        html = """
+        <html>
+        <body>
+        <p class="herald-list-description">Take these actions the first time this rule matches:</p>
+        <div class="herald-list-item">
+            Do nothing.
+        </div>
+        </body>
+        </html>
+        """
+        parser = RuleDetailPageParser(html)
+        actions = parser._extract_actions()
+
+        assert actions == []
+
+    def test_do_nothing_action_does_not_suppress_other_actions(self):
+        """A "Do nothing." item is dropped while sibling actions are kept intact."""
+        html = """
+        <html>
+        <body>
+        <p class="herald-list-description">Take these actions the first time this rule matches:</p>
+        <div class="herald-list-item">
+            Do nothing.
+        </div>
+        <div class="herald-list-item">
+            Add comment: looks fine to me
+        </div>
+        </body>
+        </html>
+        """
+        parser = RuleDetailPageParser(html)
+        actions = parser._extract_actions()
+
+        assert len(actions) == 1
+        assert actions[0].type == "add-comment"
+        assert actions[0].targets == ["looks fine to me"]
+
+
+class TestHeraldRuleCondition:
+    """Tests for the "Another Herald rule matches" condition (bug 2104336).
+
+    The condition's value is the target rule's id, not its free-text name:
+    ids are stable and are what the markup links to, while names are editable
+    and unique only by luck.
+    """
+
+    @pytest.mark.parametrize(
+        "rule_file,expected_target_id",
+        [
+            ("rule_H239.html", "H452"),
+            ("rule_H449.html", "H448"),
+            ("rule_H464.html", "H463"),
+            ("rule_H485.html", "H484"),
+        ],
+    )
+    def test_value_is_target_id_for_existing_fixtures(self, rule_file, expected_target_id):
+        """Value is the target's id for each fixture carrying a herald-rule condition."""
+        fixture_path = FIXTURES_DIR / "rules" / rule_file
+        html = fixture_path.read_text()
+        parser = RuleDetailPageParser(html)
+        _, conditions = parser._extract_conditions()
+
+        herald_rule_conditions = [c for c in conditions if c.type == "herald-rule"]
+        assert len(herald_rule_conditions) == 1
+        assert herald_rule_conditions[0].value == [expected_target_id]
+
+    @staticmethod
+    def _html_with_condition(condition_html: str) -> str:
+        return f"""
+        <html>
+        <body>
+        <p class="herald-list-description">When all of these conditions are met:</p>
+        <div class="herald-list-item">
+            Another Herald rule matches: {condition_html}
+        </div>
+        </body>
+        </html>
+        """
+
+    def test_prefers_href_over_link_text(self):
+        """The id in the anchor's href wins when both the href and text carry one."""
+        html = self._html_with_condition(
+            '<a href="/H999" class="phui-handle">H999 Some Rule Name</a>'
+        )
+        parser = RuleDetailPageParser(html)
+        mode, conditions = parser._extract_conditions()
+
+        assert mode == "all"
+        assert len(conditions) == 1
+        assert conditions[0].type == "herald-rule"
+        assert conditions[0].value == ["H999"]
+
+    def test_falls_back_to_link_text_when_href_is_missing(self):
+        """No href on the anchor: the leading id token in the link text is used."""
+        html = self._html_with_condition('<a class="phui-handle">H888 Some Rule Name</a>')
+        parser = RuleDetailPageParser(html)
+        _, conditions = parser._extract_conditions()
+
+        assert conditions[0].value == ["H888"]
+
+    def test_falls_back_to_name_and_warns_when_no_id_found(self, caplog):
+        """Neither href nor link text carries an id: degrade to the name, log a warning."""
+        import logging
+
+        html = self._html_with_condition('<a class="phui-handle">Some Rule Name With No Id</a>')
+        parser = RuleDetailPageParser(html)
+
+        with caplog.at_level(logging.WARNING):
+            _, conditions = parser._extract_conditions()
+
+        assert conditions[0].value == ["Rule Name With No Id"]
+        assert any("rule id" in record.message.lower() for record in caplog.records)
+
+
+class TestConditionMode:
+    """Tests for `condition_mode` (ALL/ANY), bug 2083573 Phase 10.
+
+    Herald renders "When all of these conditions are met:" (AND semantics)
+    for most rules but "When any of these conditions are met:" (OR
+    semantics) for some. The two forms share identical `div.herald-list-item`
+    markup; only the header sentence differs. Before this fix, only the ALL
+    header was recognised, so ANY-header rules silently parsed to an empty
+    `conditions` list -- which reads as "matches everything", the opposite of
+    what an empty-but-OR-ed list would mean.
+    """
+
+    # All 69 fixtures under tests/fixtures/rules/ were grepped for the two
+    # header sentences: exactly these 8 use "When any of these conditions are
+    # met" and the remaining 61 use "When all of these conditions are met".
+    ANY_HEADER_FIXTURES: ClassVar[list[str]] = [
+        "rule_H29.html",
+        "rule_H130.html",
+        "rule_H417.html",
+        "rule_H446.html",
+        "rule_H448.html",
+        "rule_H452.html",
+        "rule_H463.html",
+        "rule_H484.html",
+    ]
+
+    @pytest.mark.parametrize("rule_file", ANY_HEADER_FIXTURES)
+    def test_any_header_fixture_yields_any_mode_and_real_conditions(self, rule_file):
+        """Each ANY-header fixture parses to mode 'any' with non-empty conditions.
+
+        Before this fix, `_extract_conditions()` returned `[]` for every one
+        of these (they only matched the literal ALL-header string), which is
+        exactly the "exports as matches-everything" defect this phase fixes.
+        """
+        fixture_path = FIXTURES_DIR / "rules" / rule_file
+        html = fixture_path.read_text()
+        parser = RuleDetailPageParser(html)
+
+        mode, conditions = parser._extract_conditions()
+
+        assert mode == "any"
+        assert len(conditions) > 0
+
+    def test_unrecognised_header_is_a_parse_failure(self, caplog):
+        """A header that matches neither 'all' nor 'any' fails to parse.
+
+        Synthetic markup: a conditions header whose wording Herald does not
+        actually use. There is no legitimate rule shape left that yields zero
+        conditions, so this must raise rather than silently export
+        `conditions: []`.
+        """
+        import logging
+
+        html = """
+        <html>
+        <body>
+        <p class="herald-list-description">When some of these conditions are met:</p>
+        <div class="herald-list-item">
+            Repository is any of <a class="phui-handle">rMC mozilla-central</a>
+        </div>
+        </body>
+        </html>
+        """
+        parser = RuleDetailPageParser(html)
+
+        with caplog.at_level(logging.WARNING), pytest.raises(RuleParseError) as exc_info:
+            parser._extract_conditions("H999")
+
+        assert "H999" in str(exc_info.value)
+        assert any(
+            "no recognised conditions header" in record.message.lower() for record in caplog.records
+        )
+        assert any("H999" in record.message for record in caplog.records)
+
+    def test_recognised_header_with_zero_items_is_a_parse_failure(self, caplog):
+        """A recognised header followed by zero condition items also fails.
+
+        Synthetic markup: the real ALL header, but no `herald-list-item`
+        siblings follow it before the actions header. This must be
+        distinguishable in the log from an unrecognised header entirely.
+        """
+        import logging
+
+        html = """
+        <html>
+        <body>
+        <p class="herald-list-description">When all of these conditions are met:</p>
+        <p class="herald-list-description">Take these actions the first time this rule matches:</p>
+        <div class="herald-list-item">
+            Add blocking reviewers: <a class="phui-handle">some-reviewers</a>
+        </div>
+        </body>
+        </html>
+        """
+        parser = RuleDetailPageParser(html)
+
+        with caplog.at_level(logging.WARNING), pytest.raises(RuleParseError) as exc_info:
+            parser._extract_conditions("H998")
+
+        assert "H998" in str(exc_info.value)
+        assert any("zero condition items" in record.message.lower() for record in caplog.records)
+        # The two failure modes must be distinguishable in the log: this one
+        # recognised the header (mode=all), unlike the unrecognised-header case.
+        assert any("mode=all" in record.message.lower() for record in caplog.records)
+
 
 class TestProjectPageParser:
     """Tests for ProjectPageParser."""
@@ -623,33 +859,33 @@ class TestProjectPageParser:
         info = parser.extract_project_info()
 
         # Check slug
-        assert (
-            info["id"] == expected["slug"]
-        ), f"Slug mismatch: got '{info['id']}', expected '{expected['slug']}'"
+        assert info["id"] == expected["slug"], (
+            f"Slug mismatch: got '{info['id']}', expected '{expected['slug']}'"
+        )
 
         # Check project_id
-        assert (
-            info["project_id"] == expected["project_id"]
-        ), f"Project ID mismatch: got '{info['project_id']}', expected '{expected['project_id']}'"
+        assert info["project_id"] == expected["project_id"], (
+            f"Project ID mismatch: got '{info['project_id']}', expected '{expected['project_id']}'"
+        )
 
         # Check display name
-        assert (
-            info["display_name"] == expected["display_name"]
-        ), f"Display name mismatch: got '{info['display_name']}', expected '{expected['display_name']}'"
+        assert info["display_name"] == expected["display_name"], (
+            f"Display name mismatch: got '{info['display_name']}', expected '{expected['display_name']}'"
+        )
 
         # Check members
         assert isinstance(info["members"], list), "Members should be a list"
 
         if "member_count" in expected:
             # Check member count (names are anonymized with USER- prefix)
-            assert (
-                len(info["members"]) == expected["member_count"]
-            ), f"Member count mismatch: got {len(info['members'])}, expected {expected['member_count']}"
+            assert len(info["members"]) == expected["member_count"], (
+                f"Member count mismatch: got {len(info['members'])}, expected {expected['member_count']}"
+            )
         elif "min_members" in expected:
             # Check minimum member count
-            assert (
-                len(info["members"]) >= expected["min_members"]
-            ), f"Expected at least {expected['min_members']} members, got {len(info['members'])}"
+            assert len(info["members"]) >= expected["min_members"], (
+                f"Expected at least {expected['min_members']} members, got {len(info['members'])}"
+            )
 
     def test_extract_slug_from_tag_link(self):
         """Test extracting project slug from tag link in 'Looks Like' section."""
@@ -834,7 +1070,7 @@ class TestProjectMembersPageParser:
         members = parser.extract_members()
 
         assert len(members) == expected["count"], (
-            f"Expected {expected['count']} members for {group_slug}, " f"got {len(members)}"
+            f"Expected {expected['count']} members for {group_slug}, got {len(members)}"
         )
 
         # If exact members list is provided, verify it
@@ -921,9 +1157,9 @@ class TestParserIntegration:
 
         # Should have parsed at least one rule if we have fixtures
         if len(available_fixtures) > 0:
-            assert (
-                len(parsed_rules) > 0
-            ), f"Expected to parse at least one rule, but parsed {len(parsed_rules)} from {len(available_fixtures)} fixtures"
+            assert len(parsed_rules) > 0, (
+                f"Expected to parse at least one rule, but parsed {len(parsed_rules)} from {len(available_fixtures)} fixtures"
+            )
 
     def test_global_rules_fixture_coverage(self):
         """Test that global rules from listing have corresponding fixtures.

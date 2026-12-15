@@ -18,8 +18,8 @@ from herald_scraper.crawler import (
 from herald_scraper.exceptions import AuthenticationError
 from herald_scraper.people_client import PeopleDirectoryClient
 from herald_scraper.resolvers import (
-    STAFF_MEMBERS_TABLE,
     REVIEW_GROUPS_TABLE,
+    STAFF_MEMBERS_TABLE,
     StmoGitHubMapper,
     StmoGroupCollector,
 )
@@ -283,7 +283,7 @@ def main() -> int:
                     "No REDASH_API_KEY or PMO cookie: GitHub usernames will not be resolved."
                 )
         else:
-                logger.info("GitHub username resolution disabled")
+            logger.info("GitHub username resolution disabled")
 
         manual_github_mapping = None
         if args.github_user_mapping:
@@ -348,8 +348,8 @@ def main() -> int:
     except KeyboardInterrupt:
         logger.info("Interrupted by user")
         return 130
-    except Exception as e:
-        logger.exception(f"Unexpected error: {e}")
+    except Exception:
+        logger.exception("Unexpected error")
         return 1
 
 

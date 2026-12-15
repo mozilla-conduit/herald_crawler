@@ -23,25 +23,25 @@ Usage:
     # Generate expressions file only (for manual git-filter-repo run)
     python scripts/rewrite_git_history.py --mapping anonymization_mapping.json --expressions-only
 """
+from __future__ import annotations
 
 import argparse
 import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, List, Tuple
 
 REPO_ROOT = Path(__file__).parent.parent
 
 
-def load_mapping(mapping_file: str) -> Dict[str, Dict[str, str]]:
+def load_mapping(mapping_file: str) -> dict[str, dict[str, str]]:
     """Load the anonymization mapping from file."""
     with open(mapping_file) as f:
-        data: Dict[str, Dict[str, str]] = json.load(f)
+        data: dict[str, dict[str, str]] = json.load(f)
         return data
 
 
-def generate_expressions(mapping: Dict[str, Dict[str, str]]) -> List[Tuple[str, str]]:
+def generate_expressions(mapping: dict[str, dict[str, str]]) -> list[tuple[str, str]]:
     """Generate replacement expressions from the mapping.
 
     Returns:
@@ -85,21 +85,16 @@ def generate_expressions(mapping: Dict[str, Dict[str, str]]) -> List[Tuple[str, 
     return expressions
 
 
-def write_expressions_file(
-    expressions: List[Tuple[str, str]],
-    output_path: str
-) -> None:
+def write_expressions_file(expressions: list[tuple[str, str]], output_path: str) -> None:
     """Write expressions to a file for git-filter-repo.
 
     Format: literal:old==>new (one per line)
     """
     with open(output_path, "w") as f:
-        for old, new in expressions:
-            # Use literal replacement (not regex)
-            f.write(f"literal:{old}==>{new}\n")
+        f.writelines(f"literal:{old}==>{new}\n" for old, new in expressions)
 
 
-def generate_blob_callback_script(mapping: Dict[str, Dict[str, str]]) -> str:
+def generate_blob_callback_script(mapping: dict[str, dict[str, str]]) -> str:
     """Generate a Python callback script for git-filter-repo.
 
     This is more powerful than simple expressions and can handle
@@ -154,7 +149,7 @@ def blob_callback(blob, callback_metadata):
 '''
 
 
-def generate_filename_callback_script(mapping: Dict[str, Dict[str, str]]) -> str:
+def generate_filename_callback_script(mapping: dict[str, dict[str, str]]) -> str:
     """Generate a filename callback script for git-filter-repo."""
     mapping_json = json.dumps(mapping)
 
@@ -191,23 +186,20 @@ def check_git_filter_repo() -> bool:
     """Check if git-filter-repo is installed."""
     try:
         result = subprocess.run(
-            ["git", "filter-repo", "--version"],
-            capture_output=True,
-            text=True
+            ["git", "filter-repo", "--version"], capture_output=True, text=True, check=False
         )
         return result.returncode == 0
     except FileNotFoundError:
         return False
 
 
-def run_git_filter_repo(
-    expressions_file: str,
-    dry_run: bool = True
-) -> int:
+def run_git_filter_repo(expressions_file: str, dry_run: bool = True) -> int:
     """Run git-filter-repo with the expressions file."""
     cmd = [
-        "git", "filter-repo",
-        "--replace-text", expressions_file,
+        "git",
+        "filter-repo",
+        "--replace-text",
+        expressions_file,
         "--force",
     ]
 
@@ -216,7 +208,7 @@ def run_git_filter_repo(
         return 0
 
     print(f"Running: {' '.join(cmd)}")
-    result = subprocess.run(cmd, cwd=REPO_ROOT)
+    result = subprocess.run(cmd, cwd=REPO_ROOT, check=False)
     return result.returncode
 
 

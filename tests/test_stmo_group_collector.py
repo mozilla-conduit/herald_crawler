@@ -1,6 +1,7 @@
 """Tests for StmoGroupCollector."""
+from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -19,7 +20,7 @@ def review_group_row(
     group_name: str,
     usernames: Any = None,
     emails: Any = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Build one row as returned by the review groups query."""
     return {
         "group_name": group_name,
@@ -63,7 +64,7 @@ def collector(mock_stmo_client: MagicMock) -> StmoGroupCollector:
 
 
 @pytest.fixture
-def sample_rules() -> List[Rule]:
+def sample_rules() -> list[Rule]:
     """Rules referencing two reviewer groups."""
     return [
         rule_with_reviewers("H420", "alpha-reviewers"),
@@ -320,7 +321,7 @@ class TestStmoGroupCollectorCollectAllGroups:
         self,
         collector: StmoGroupCollector,
         mock_stmo_client: MagicMock,
-        sample_rules: List[Rule],
+        sample_rules: list[Rule],
     ) -> None:
         mock_stmo_client.run_query.return_value = [
             review_group_row("alpha-reviewers", usernames=["userone"]),
@@ -387,7 +388,7 @@ class TestStmoGroupCollectorCollectAllGroups:
         self,
         collector: StmoGroupCollector,
         mock_stmo_client: MagicMock,
-        sample_rules: List[Rule],
+        sample_rules: list[Rule],
     ) -> None:
         mock_stmo_client.run_query.return_value = [
             review_group_row("alpha-reviewers", usernames=["userone"]),
@@ -408,7 +409,7 @@ class TestStmoGroupCollectorCollectAllGroups:
         self,
         collector: StmoGroupCollector,
         mock_stmo_client: MagicMock,
-        sample_rules: List[Rule],
+        sample_rules: list[Rule],
     ) -> None:
         mock_stmo_client.run_query.return_value = [
             review_group_row("alpha-reviewers", usernames=["userone"]),
@@ -420,7 +421,7 @@ class TestStmoGroupCollectorCollectAllGroups:
         assert mock_stmo_client.run_query.call_count == 1
 
     def test_extract_group_slugs_delegates(
-        self, collector: StmoGroupCollector, sample_rules: List[Rule]
+        self, collector: StmoGroupCollector, sample_rules: list[Rule]
     ) -> None:
         assert collector.extract_group_slugs_from_rules(sample_rules) == {
             "alpha-reviewers",

@@ -1,12 +1,11 @@
 """HTTP client for fetching Phabricator pages."""
+from __future__ import annotations
 
 import logging
 import os
-from typing import Optional
 from urllib.parse import urljoin, urlparse
 
 import requests
-
 
 from herald_scraper.exceptions import AuthenticationError
 from herald_scraper.rate_limit import raise_for_rate_limit, retry_on_rate_limit
@@ -20,7 +19,7 @@ class HeraldClient:
     def __init__(
         self,
         base_url: str,
-        session_cookie: Optional[str] = None,
+        session_cookie: str | None = None,
         user_agent: str = "HeraldScraper/0.1",
         timeout: float = 30.0,
     ) -> None:
@@ -170,7 +169,7 @@ class HeraldClient:
         return self.fetch_page(f"/project/members/{project_id}/")
 
     @classmethod
-    def from_environment(cls) -> "HeraldClient":
+    def from_environment(cls) -> HeraldClient:
         """
         Create a HeraldClient from environment variables.
 

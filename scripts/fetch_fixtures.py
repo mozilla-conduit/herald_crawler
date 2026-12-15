@@ -26,16 +26,16 @@ Usage:
     # Combine options
     python scripts/fetch_fixtures.py --rules H417 H420 --projects firefox-reviewers
 """
+from __future__ import annotations
 
 import argparse
 import os
 import sys
 import time
 from pathlib import Path
-from typing import List
+
 import requests
 from bs4 import BeautifulSoup
-
 
 PHABRICATOR_INSTANCE = "https://phabricator.services.mozilla.com"
 FIXTURES_DIR = Path(__file__).parent.parent / "tests" / "fixtures"
@@ -65,7 +65,7 @@ class PhabricatorFetcher:
 
         # Check if we got a login page instead
         if "Log In" in content and "/auth/login/" in content:
-            raise Exception("Authentication failed - got login page")
+            raise RuntimeError("Authentication failed - got login page")
 
         return content
 
@@ -109,6 +109,7 @@ class PhabricatorFetcher:
         Looks for the members link in sidebar: /project/members/{id}/
         """
         import re
+
         soup = BeautifulSoup(project_html, "lxml")
         members_link = soup.find("a", href=lambda h: h and "/project/members/" in h)
         if members_link:
@@ -118,7 +119,7 @@ class PhabricatorFetcher:
                 return match.group(1)
         raise ValueError("Could not extract project ID from page")
 
-    def extract_rule_ids_from_listing(self, html: str) -> List[str]:
+    def extract_rule_ids_from_listing(self, html: str) -> list[str]:
         """Extract Herald rule IDs from the listing page."""
         soup = BeautifulSoup(html, "lxml")
         rule_ids = set()
@@ -145,44 +146,33 @@ def main():
     parser = argparse.ArgumentParser(
         description="Fetch Phabricator pages for test fixtures",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=__doc__
+        epilog=__doc__,
     )
-    parser.add_argument(
-        "--rules",
-        nargs="+",
-        help="Specific rule IDs to fetch (e.g., H416 H417)"
-    )
-    parser.add_argument(
-        "--all",
-        action="store_true",
-        help="Fetch all rules from the listing page"
-    )
+    parser.add_argument("--rules", nargs="+", help="Specific rule IDs to fetch (e.g., H416 H417)")
+    parser.add_argument("--all", action="store_true", help="Fetch all rules from the listing page")
     parser.add_argument(
         "--max-rules",
         type=int,
         default=10,
-        help="Maximum number of rules to fetch when using --all (default: 10)"
+        help="Maximum number of rules to fetch when using --all (default: 10)",
     )
     parser.add_argument(
-        "--delay",
-        type=float,
-        default=1.0,
-        help="Delay between requests in seconds (default: 1.0)"
+        "--delay", type=float, default=1.0, help="Delay between requests in seconds (default: 1.0)"
     )
     parser.add_argument(
         "--projects",
         nargs="+",
-        help="Project/group slugs to fetch (e.g., firefox-build-system-reviewers)"
+        help="Project/group slugs to fetch (e.g., firefox-build-system-reviewers)",
     )
     parser.add_argument(
         "--recommended",
         action="store_true",
-        help="Fetch the recommended diverse set of rules from analysis"
+        help="Fetch the recommended diverse set of rules from analysis",
     )
     parser.add_argument(
         "--fetch-members",
         action="store_true",
-        help="Fetch members pages for existing project fixtures in groups/"
+        help="Fetch members pages for existing project fixtures in groups/",
     )
 
     args = parser.parse_args()
@@ -215,14 +205,23 @@ def main():
             # Fetch recommended diverse set based on analysis
             all_rule_ids = fetcher.extract_rule_ids_from_listing(listing_html)
             total = len(all_rule_ids)
-            sample_indices = [0, 5, 15, total // 3, total // 2, 2 * total // 3, total - 10, total - 1]
+            sample_indices = [
+                0,
+                5,
+                15,
+                total // 3,
+                total // 2,
+                2 * total // 3,
+                total - 10,
+                total - 1,
+            ]
             rule_ids = [all_rule_ids[i] for i in sample_indices if i < total]
             print(f"\n=== Fetching recommended diverse set: {', '.join(rule_ids)} ===")
         elif args.all:
             print("\n=== Extracting rule IDs from listing ===")
             all_rule_ids = fetcher.extract_rule_ids_from_listing(listing_html)
             print(f"Found {len(all_rule_ids)} rule IDs: {', '.join(all_rule_ids[:20])}")
-            rule_ids = all_rule_ids[:args.max_rules]
+            rule_ids = all_rule_ids[: args.max_rules]
             print(f"Will fetch first {len(rule_ids)} rules")
         elif args.rules:
             rule_ids = args.rules
@@ -238,7 +237,7 @@ def main():
                 rule_html = fetcher.fetch_rule(rule_id)
                 save_file(rule_html, FIXTURES_DIR / "rules" / f"rule_{rule_id}.html")
                 time.sleep(args.delay)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - keep fetching the rest of the rule list
                 print(f"ERROR fetching {rule_id}: {e}")
                 continue
 
@@ -255,22 +254,30 @@ def main():
                     # Also fetch members page
                     try:
                         project_id = fetcher.extract_project_id(project_html)
-                        print(f"  Project {project_slug} has ID {project_id}, fetching members page...")
+                        print(
+                            f"  Project {project_slug} has ID {project_id}, fetching members page..."
+                        )
                         members_html = fetcher.fetch_project_members(project_id)
-                        save_file(members_html, FIXTURES_DIR / "groups" / f"{project_slug}-members.html")
+                        save_file(
+                            members_html, FIXTURES_DIR / "groups" / f"{project_slug}-members.html"
+                        )
                         time.sleep(args.delay)
-                    except Exception as e:
+                    except Exception as e:  # noqa: BLE001 - members page is best-effort
                         print(f"  WARNING: Could not fetch members page for {project_slug}: {e}")
 
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001 - keep fetching the rest of the project list
                     print(f"ERROR fetching project {project_slug}: {e}")
                     continue
 
         # Fetch members pages for existing project fixtures
         if args.fetch_members:
             groups_dir = FIXTURES_DIR / "groups"
-            existing_projects = [f.stem for f in groups_dir.glob("*.html") if not f.stem.endswith("-members")]
-            print(f"\n=== Fetching members pages for {len(existing_projects)} existing projects ===")
+            existing_projects = [
+                f.stem for f in groups_dir.glob("*.html") if not f.stem.endswith("-members")
+            ]
+            print(
+                f"\n=== Fetching members pages for {len(existing_projects)} existing projects ==="
+            )
             for project_slug in existing_projects:
                 members_file = groups_dir / f"{project_slug}-members.html"
                 if members_file.exists():
@@ -284,7 +291,7 @@ def main():
                     members_html = fetcher.fetch_project_members(project_id)
                     save_file(members_html, members_file)
                     time.sleep(args.delay)
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001 - keep fetching the rest of the projects
                     print(f"  ERROR: Could not fetch members for {project_slug}: {e}")
 
         print("\n=== Done! ===")
@@ -294,7 +301,7 @@ def main():
         if args.projects:
             print(f"  - Projects fetched: {len(args.projects)}")
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - top-level CLI handler; report and exit non-zero
         print(f"\nERROR: {e}")
         sys.exit(1)
 

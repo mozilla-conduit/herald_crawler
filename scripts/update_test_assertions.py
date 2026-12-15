@@ -12,17 +12,17 @@ Usage:
     # Actually update
     python scripts/update_test_assertions.py
 """
+from __future__ import annotations
 
 import argparse
 import re
 import sys
 from pathlib import Path
-from typing import List, Tuple
 
 TESTS_DIR = Path(__file__).parent.parent / "tests"
 
 
-def update_test_people_client(content: str) -> Tuple[str, List[str]]:
+def update_test_people_client(content: str) -> tuple[str, list[str]]:
     """Update test_people_client.py to be PII-independent.
 
     Changes:
@@ -110,7 +110,7 @@ def update_test_people_client(content: str) -> Tuple[str, List[str]]:
 
     # Find and replace the TestExtractFromFixtures class
     # Match from "class TestExtractFromFixtures" to the next "class Test" or end
-    pattern = r'class TestExtractFromFixtures:.*?(?=\nclass Test|\nclass [A-Z]|\Z)'
+    pattern = r"class TestExtractFromFixtures:.*?(?=\nclass Test|\nclass [A-Z]|\Z)"
 
     if re.search(pattern, content, re.DOTALL):
         result = re.sub(pattern, new_fixture_tests.rstrip(), content, flags=re.DOTALL)
@@ -121,22 +121,20 @@ def update_test_people_client(content: str) -> Tuple[str, List[str]]:
 
     # Also update the test data in TestExtractGithubUsername to use generic values
     result = re.sub(
-        r'response = \{"username": "[^"]+"\}',
-        'response = {"username": "testghuser"}',
-        result
+        r'response = \{"username": "[^"]+"\}', 'response = {"username": "testghuser"}', result
     )
     result = re.sub(
         r'assert extract_github_username\(response\) == "[^"]+"',
         'assert extract_github_username(response) == "testghuser"',
-        result
+        result,
     )
-    if 'testghuser' in result:
+    if "testghuser" in result:
         changes.append("Updated test data to use generic 'testghuser'")
 
     return result, changes
 
 
-def update_test_parsers(content: str) -> Tuple[str, List[str]]:
+def update_test_parsers(content: str) -> tuple[str, list[str]]:
     """Update test_parsers.py to be PII-independent.
 
     Changes:
@@ -155,12 +153,12 @@ def update_test_parsers(content: str) -> Tuple[str, List[str]]:
     # 1. Remove "author": "..." lines from test_parse_rule_fixture expected dicts
     author_pattern = r'\s*"author": "[^"]+",\n'
     if re.search(author_pattern, result):
-        result = re.sub(author_pattern, '\n', result)
+        result = re.sub(author_pattern, "\n", result)
         changes.append("Removed author from test_parse_rule_fixture expected dicts")
 
     # 2. Update the author assertion to check pattern instead of exact value
     # Use str.replace to avoid regex escaping issues
-    old_author_line = 'assert author == expected["author"], f"Author mismatch: got \'{author}\', expected \'{expected[\'author\']}\'"'
+    old_author_line = "assert author == expected[\"author\"], f\"Author mismatch: got '{author}', expected '{expected['author']}'\""
     new_author_lines = '''# Author is anonymized - just verify it exists and matches pattern
         assert author is not None, "Author should not be None"
         assert author.startswith("USER-"), f"Author should be anonymized with USER- prefix, got '{author}'"'''
@@ -200,52 +198,41 @@ def update_test_parsers(content: str) -> Tuple[str, List[str]]:
     # 6. Remove test_extract_members_exact test entirely
     test_exact_pattern = (
         r'\n    @pytest\.mark\.parametrize\("group_slug", \[\s*'
-        r'[^\]]+\]\)\s*'
-        r'def test_extract_members_exact\(self[^)]*\):.*?'
-        r'(?=\n    (?:@|def )|$)'
+        r"[^\]]+\]\)\s*"
+        r"def test_extract_members_exact\(self[^)]*\):.*?"
+        r"(?=\n    (?:@|def )|$)"
     )
     if re.search(test_exact_pattern, result, re.DOTALL):
-        result = re.sub(test_exact_pattern, '', result, flags=re.DOTALL)
+        result = re.sub(test_exact_pattern, "", result, flags=re.DOTALL)
         changes.append("Removed test_extract_members_exact test")
 
     # 7. Remove the entire EXPECTED_MEMBERS dict (multi-line)
     # Match from comment line through the closing brace
     # The dict ends with "    }\n" (4 spaces + } + newline)
     expected_members_dict_pattern = (
-        r'    # Expected members for each group fixture[^\n]*\n'
-        r'    EXPECTED_MEMBERS = \{.*?\n    \}\n'
+        r"    # Expected members for each group fixture[^\n]*\n"
+        r"    EXPECTED_MEMBERS = \{.*?\n    \}\n"
     )
     if re.search(expected_members_dict_pattern, result, re.DOTALL):
-        result = re.sub(expected_members_dict_pattern, '', result, flags=re.DOTALL)
+        result = re.sub(expected_members_dict_pattern, "", result, flags=re.DOTALL)
         changes.append("Removed EXPECTED_MEMBERS dict with hardcoded usernames")
 
     # 8. Update remaining EXPECTED_MEMBERS references
-    if 'self.EXPECTED_MEMBERS' in result:
-        result = re.sub(r'self\.EXPECTED_MEMBERS\[[^\]]+\]', '[]', result)
+    if "self.EXPECTED_MEMBERS" in result:
+        result = re.sub(r"self\.EXPECTED_MEMBERS\[[^\]]+\]", "[]", result)
         changes.append("Removed remaining EXPECTED_MEMBERS references")
 
     # 9. Remove comments that contain usernames (PII)
     # Pattern: # Note: username is the actor...
-    result = re.sub(
-        r'\s*# Note: [a-zA-Z0-9_-]+ is the actor[^\n]*\n',
-        '\n',
-        result
-    )
+    result = re.sub(r"\s*# Note: [a-zA-Z0-9_-]+ is the actor[^\n]*\n", "\n", result)
     # Pattern: comments mentioning specific users in timeline analysis
-    result = re.sub(
-        r'\s*# - [a-zA-Z0-9_-]+ (added|removed|created)[^\n]*\n',
-        '',
-        result
-    )
+    result = re.sub(r"\s*# - [a-zA-Z0-9_-]+ (added|removed|created)[^\n]*\n", "", result)
     # Pattern: # Current members based on timeline: user1, user2, ...
-    result = re.sub(
-        r'\s*# Current members based on timeline:[^\n]*\n',
-        '',
-        result
-    )
+    result = re.sub(r"\s*# Current members based on timeline:[^\n]*\n", "", result)
     # Check if any PII-containing comments were removed
-    if re.search(r'# - [a-zA-Z0-9_-]+ (added|removed|created)', content) and \
-       not re.search(r'# - [a-zA-Z0-9_-]+ (added|removed|created)', result):
+    if re.search(r"# - [a-zA-Z0-9_-]+ (added|removed|created)", content) and not re.search(
+        r"# - [a-zA-Z0-9_-]+ (added|removed|created)", result
+    ):
         changes.append("Removed comments containing usernames")
 
     return result, changes
@@ -310,7 +297,8 @@ def main():
         help="Show what would change without modifying files",
     )
     parser.add_argument(
-        "--quiet", "-q",
+        "--quiet",
+        "-q",
         action="store_true",
         help="Suppress verbose output",
     )
